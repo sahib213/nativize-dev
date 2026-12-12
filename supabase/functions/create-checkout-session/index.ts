@@ -4,7 +4,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4?target
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS"
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
 };
 
 const plans = {
@@ -51,7 +51,7 @@ function rateLimitError(message = "Too many requests. Please try again later."):
 }
 
 async function checkRateLimit(
-  supabase: ReturnType<typeof createClient>,
+  supabase: ReturnType<typeof createClient<any>>,
   bucket: string,
   maxHits = 5,
   windowSeconds = 900
@@ -106,6 +106,26 @@ function checkoutBrandingSettings(): Record<string, unknown> {
   return settings;
 }
 
+function stripeClient() {
+  return new Stripe(env("STRIPE_SECRET_KEY"), {
+    apiVersion: "2025-03-31.basil" as Stripe.LatestApiVersion,
+    httpClient: Stripe.createFetchHttpClient()
+  });
+}
+
+function isMigrationPrice(price: Stripe.Price): boolean {
+  return price.active && price.type === "one_time" && price.currency === "cad" && (price.unit_amount ?? 0) > 0 && price.billing_scheme === "per_unit";
+}
+
+async function migrationOffer(): Promise<Response> {
+  const configured = Deno.env.get("STRIPE_PRICE_MIGRATION");
+  const response = !configured ? json({ available: false }) : await stripeClient().prices.retrieve(configured)
+    .then((price: Stripe.Price) => json(isMigrationPrice(price) ? { available: true, unit_amount: price.unit_amount } : { available: false }))
+    .catch(() => json({ error: "Could not load migration pricing." }, 503));
+  if (response.ok) response.headers.set("Cache-Control", "public, max-age=120");
+  return response;
+}
+
 function safeReturnUrl(raw: unknown, fallback: string, siteUrl: string): string {
   if (typeof raw !== "string" || !raw.trim()) return fallback;
   if (raw.length > MAX_URL_LENGTH) return fallback;
@@ -121,6 +141,7 @@ function safeReturnUrl(raw: unknown, fallback: string, siteUrl: string): string 
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("", { headers: corsHeaders });
+  if (req.method === "GET" && new URL(req.url).searchParams.get("offer") === "migration") return migrationOffer();
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   try {
@@ -148,11 +169,13 @@ Deno.serve(async (req) => {
     const plan = plans[planId as keyof typeof plans];
     if (!plan) return json({ error: "Unknown plan." }, 400);
 
-    const price = env(plan.priceEnv);
-    const stripe = new Stripe(env("STRIPE_SECRET_KEY"), {
-      apiVersion: "2025-03-31.basil" as Stripe.LatestApiVersion,
-      httpClient: Stripe.createFetchHttpClient()
-    });
+    const price = Deno.env.get(plan.priceEnv);
+    if (!price && planId === "migration") return json({ error: "Single migration checkout is currently unavailable. Migration is included with Max." }, 503);
+    if (!price) throw new Error("Missing plan price");
+    const stripe = stripeClient();
+    if (planId === "migration" && !isMigrationPrice(await stripe.prices.retrieve(price))) {
+      return json({ error: "Single migration checkout is currently unavailable. Migration is included with Max." }, 503);
+    }
 
     const siteUrl = cleanSiteUrl();
     const successUrl = safeReturnUrl(
@@ -205,6 +228,11 @@ Deno.serve(async (req) => {
       subscription_data: plan.mode === "subscription" ? { metadata } : undefined
     } as Stripe.Checkout.SessionCreateParams);
 
+    if (new URL(successUrl).pathname === "/migration/new/" && (planId === "max" || planId === "migration")) {
+      await supabase.from("migration_audit_logs").insert({
+        user_id: user.id, action: "checkout_started", meta: { plan: planId },
+      }).then(() => {}, () => {});
+    }
     return json({ id: session.id, url: session.url });
   } catch (err) {
     console.error(err);

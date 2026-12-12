@@ -94,13 +94,26 @@
       <section class="card reveal" style="margin-top:28px;padding:28px">
         <span class="eyebrow">App migration</span>
         <h2 style="margin:10px 0">Included with Max — or buy one migration.</h2>
-        <p>Migration access is paid. It is included with an active Max subscription, or available as a one-time single migration purchase through secure Stripe checkout. Full migration projects include the safe five-step command workflow, generated markdown plans, secrets checklist, and post-migration tests.</p>
+        <p>Migration access is paid. Max includes migration. A one-time purchase covers one project’s database, auth users, storage, and transfer report.</p>
+        <p id="singleMigrationPrice" aria-live="polite">Single migration · checking availability</p>
         <div class="hero-actions" style="justify-content:flex-start"><a class="btn btn-primary" href="/migration/new/">Start a migration</a><a class="btn btn-glass" href="/migration/">Learn more</a></div>
       </section>
       <div class="pricing-actions reveal"><a class="btn btn-glass" href="/cancel-subscription/">Cancel subscription</a></div>
     </div>
   </main>
   <footer class="site-footer"></footer>
-  <script src="/lib/plans.js?v=20260629-pricing"></script><script src="/script.js?v=20260710-migration-home" defer></script>
+  <script src="/lib/plans.js?v=20260629-pricing"></script>
+  <script src="/lib/billing.js?v=20261212-migration-report"></script>
+  <script>
+    window.NativizeBilling.migrationOffer().then(function (offer) {
+      var price = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD", currencyDisplay: "code" });
+      document.getElementById("singleMigrationPrice").textContent = offer.available
+        ? "Single migration · " + price.format(offer.unit_amount / 100) + " one-time"
+        : "Single migration checkout is currently unavailable. Max includes migration.";
+    }).catch(function () {
+      document.getElementById("singleMigrationPrice").textContent = "Single migration pricing is currently unavailable.";
+    });
+  </script>
+  <script src="/script.js?v=20260710-migration-home" defer></script>
 </body>
 </html>

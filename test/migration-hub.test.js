@@ -143,8 +143,9 @@ test("Migration routes, entitlement SQL, and checkout credit flow are wired", ()
   assert.match(source("website/lib/migration-helper-code.js"), /pg_catalog\.format_type/);
   assert.match(source("website/lib/migration-helper-code.js"), /create extension if not exists/);
   assert.match(wizard, /notes \/ items to review/);
-  assert.match(wizard, /runSkipStorage/);
-  assert.match(wizard, /Skip unreadable file/);
+  assert.match(runner, /phase === "storage_retry"/);
+  assert.match(wizard, /Retry failed files/);
+  assert.match(wizard, /Download report/);
   assert.match(source("website/lib/billing.js"), /Could not reach the migration service/);
   assert.match(wizard, /function freshRunState/);
   assert.match(wizard, /draft\.projectId \? Promise\.resolve\(\{ id: draft\.projectId \}\)/);

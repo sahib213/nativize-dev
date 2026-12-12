@@ -1,0 +1,87 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const vm = require("node:vm");
+
+const wizard = fs.readFileSync(path.join(__dirname, "../website/migration.js"), "utf8");
+
+function browser({ draft, access, step }) {
+  const data = new Map([["nz_web_supabase_access", "session"], ["nz_migration_draft_v2", JSON.stringify(draft)]]);
+  const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
+  const nodes = new Map();
+  function getElementById(id) {
+    if (!nodes.has(id)) nodes.set(id, { dataset: {}, querySelector: () => null, querySelectorAll: () => [] });
+    return nodes.get(id);
+  }
+  const root = getElementById("migrationApp");
+  root.dataset.view = "wizard";
+  const history = [];
+  const context = vm.createContext({
+    window: { NativizeBilling: {
+      parseAuthTokens: () => ({}), migrationAccess: async () => access,
+      createMigrationProject: async () => { throw new Error("Must reuse the paid project"); },
+      updateMigrationStatus: async (_token, id, status) => { history.push([id, status]); return { status }; },
+      runMigrationStep: async (_token, payload) => step(payload),
+    }, NativizeMigrationHelper: {} },
+    document: { getElementById }, localStorage: storage, sessionStorage: storage,
+    location: new URL("https://nativize.dev/migration/new/"), URL, URLSearchParams,
+    setTimeout, Intl,
+  });
+  vm.runInContext(wizard, context);
+  return { root, getElementById, data, history };
+}
+
+const settled = () => new Promise(resolve => setImmediate(resolve));
+
+test("customers can reach the paywall before the paid Supabase test", async () => {
+  const app = browser({ draft: { step: 1, source: { tables: 1 } }, access: { access: "none" } });
+  await settled();
+  assert.match(app.root.innerHTML, /Get migration access/);
+  assert.doesNotMatch(app.root.innerHTML, /Test connection/);
+});
+
+test("an existing single-credit project can retry just a missing file and clears credentials on completion", async () => {
+  const target = "abcdefghijklmnopqrst";
+  const draft = { step: 1, projectId: "paid-project", accessKey: "fixture-helper-key", helperUrl: "https://source.example/", targetEmpty: true, source: { tables: 1, users: 1, objects: 2 } };
+  const failed = { bucket_id: "uploads", name: "projects/missing.pdf", reason: "Source download failed" };
+  const phases = [];
+  const app = browser({ draft, access: { access: "none" }, step(payload) {
+    phases.push(payload.phase);
+    assert.equal(payload.projectId, draft.projectId);
+    switch (payload.phase) {
+      case "schema": return { tableNames: ["profiles"], applied: 1 };
+      case "data": return { done: true, inserted: 2 };
+      case "auth": return { done: true, inserted: 1 };
+      case "storage": return { done: true, total: 2, uploaded: 1, failedFiles: [failed] };
+      case "finalize": return { done: true, applied: 2 };
+      case "storage_retry":
+        assert.equal(payload.file.name, failed.name);
+        assert.equal(payload.file.bucket_id, failed.bucket_id);
+        return { uploaded: 1 };
+      default: throw new Error("Unexpected phase " + payload.phase);
+    }
+  } });
+  await settled();
+  const connection = app.getElementById("tgConn");
+  connection.value = "postgresql://postgres:fixture@db." + target + ".supabase.co:5432/postgres";
+  connection.parentNode = { querySelector: () => ({ innerHTML: "" }) };
+  connection.oninput();
+  const key = app.getElementById("tgKey");
+  key.value = "fixture-target-key";
+  key.oninput();
+  app.getElementById("tgNext").onclick();
+  await settled();
+  assert.match(app.root.innerHTML, /Continue migration/);
+  app.getElementById("rvStart").onclick();
+  await settled();
+  assert.match(app.root.innerHTML, /uploads\/projects\/missing\.pdf/);
+  assert.match(app.root.innerHTML, /1 \/ 2/);
+  app.getElementById("retryMissingFiles").onclick();
+  await settled();
+  assert.deepEqual(phases, ["schema", "data", "auth", "storage", "finalize", "storage_retry"]);
+  assert.deepEqual(app.history, [["paid-project", "run"], ["paid-project", "test"], ["paid-project", "done"]]);
+  assert.match(app.root.innerHTML, /2 \/ 2/);
+  assert.doesNotMatch(app.root.innerHTML, /missing\.pdf|fixture-helper-key|fixture-target-key/);
+  assert.equal(app.data.has("nz_migration_draft_v2"), false);
+});

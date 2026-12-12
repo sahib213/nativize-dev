@@ -701,6 +701,21 @@ async function pageMigrations(qs) {
   const shown = filter === "all" ? projects : projects.filter((p) => p.status === filter);
   const active = projects.filter((p) => p.status !== "done").length;
   const unused = arr(creditsRes).filter((c) => c.status === "unused").length;
+  const since = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+  async function count(query) {
+    const response = await fetch(SUPABASE_URL + "/rest/v1/" + query, {
+      method: "HEAD",
+      headers: { apikey: SERVICE_KEY, Authorization: "Bearer " + SERVICE_KEY, Prefer: "count=exact" },
+    });
+    const total = response.headers.get("content-range")?.split("/")[1];
+    return response.ok && /^\d+$/.test(total || "") ? num(total) : "Unavailable";
+  }
+  const [searchVisits, checkoutStarts, completions] = await Promise.all([
+    count("page_views?select=id&day=gte." + since + "&path=in.(/migration/,/lovable-to-supabase/)&or=(referrer_host.ilike.*google.*,referrer_host.ilike.*bing.com,referrer_host.ilike.*duckduckgo.com)").catch(() => "Unavailable"),
+    count("migration_audit_logs?select=id&action=eq.checkout_started&created_at=gte." + since).catch(() => "Unavailable"),
+    count("migration_audit_logs?select=id&action=eq.status_changed&meta->>to=eq.done&created_at=gte." + since).catch(() => "Unavailable"),
+  ]);
+  const funnel = card("Migration activity · last 30 days", tableEl(["Visits from known search referrers", "Stripe checkouts opened", "Migrations marked done"], [[searchVisits, checkoutStarts, completions]]));
   const filters = `<div class="chips" style="margin:0 0 16px">${["all", "connect", "target", "scan", "run", "test", "done"].map((f) => `<a class="chip" style="${f === filter ? "border-color:var(--brand);color:var(--ink)" : ""}" href="/migrations${f === "all" ? "" : "?f=" + f}">${f === "all" ? "All" : f[0].toUpperCase() + f.slice(1)} (${f === "all" ? projects.length : projects.filter((p) => p.status === f).length})</a>`).join("")}</div>`;
   const kpis = `<div class="kpis">${kpi("purple", "migrate", "Migration projects", num(projects.length), { text: "all time" }, "")}${kpi("blue", "chart", "In progress", num(active), { text: "not completed" }, "")}${kpi("green", "card", "One-time purchases", num(arr(purchasesRes).length), { text: "paid credits granted" }, "")}${kpi("red", "star", "Unused credits", num(unused), { text: "available to customers" }, "")}</div>`;
   const rows = shown.map((p) => { const action = latestAction.get(p.id); const access = maxIds.has(p.user_id) ? "Max included" : creditByProject.has(p.id) ? "One-time paid" : "Legacy / review"; return [
@@ -712,7 +727,7 @@ async function pageMigrations(qs) {
     action ? `${esc(action.action)}<div class="muted" style="font-size:11.5px">${when(action.created_at)}</div>` : "—"
   ]; });
   const note = `<div class="err" style="color:var(--muted)">This admin view intentionally excludes uploaded source, credentials, secret values, and generated migration files.</div>`;
-  return { title: "Migrations", sub: "Paid migration usage, entitlement source, and progress for every customer.", body: kpis + filters + card(`${shown.length} of ${projects.length} migrations`, tableEl(["Customer", "Route", "Status", "Access", "Timeline", "Latest activity"], rows, "No migration projects yet.") + errline(projectsRes)) + note };
+  return { title: "Migrations", sub: "Paid migration usage, entitlement source, and progress for every customer.", body: kpis + funnel + filters + card(`${shown.length} of ${projects.length} migrations`, tableEl(["Customer", "Route", "Status", "Access", "Timeline", "Latest activity"], rows, "No migration projects yet.") + errline(projectsRes)) + note };
 }
 async function pagePaid() {
   const [ents, custs, actMap] = await Promise.all([safe(sb("billing_entitlements?select=*&order=updated_at.desc&limit=500"), []), safe(sb("billing_customers?select=user_id,email"), []), activationMap()]);

@@ -102,19 +102,18 @@ function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 async function helperFetch(url: string, key: string, payload: Record<string, unknown>, retries = 2): Promise<Response> {
-  let last: Response | null = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
-    last = await fetch(url, {
+    const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-migrate-key": key },
       body: JSON.stringify(payload),
     }).catch((e) => {
       throw new SourceHelperError(503, "Source helper network error: " + redact((e as Error).message));
     });
-    if (last.ok || !retryableHelperStatus(last.status) || attempt === retries) return last;
+    if (response.ok || !retryableHelperStatus(response.status) || attempt === retries) return response;
     await delay(400 * (attempt + 1));
   }
-  return last;
+  throw new SourceHelperError(503, "Source helper did not respond.");
 }
 async function callHelper(url: string, key: string, payload: Record<string, unknown>, retries = 2): Promise<Record<string, unknown>> {
   const res = await helperFetch(url, key, payload, retries);
@@ -200,11 +199,13 @@ async function fetchStorageObject(helperUrl: string, helperKey: string, bucket: 
     for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
     return { body: bytes, contentType: String(old.contentType || "application/octet-stream"), size };
   } catch (legacyErr) {
+    if (legacyErr instanceof SourceHelperError && (retryableHelperStatus(legacyErr.status) || legacyErr.status === 401 || legacyErr.status === 403)) throw legacyErr;
+    if (chunkError instanceof SourceHelperError && retryableHelperStatus(chunkError.status)) throw chunkError;
     throw new Error("Source helper could not download this storage object. Copy the latest migrate-helper code and retry this step. Last error: " + redact((legacyErr as Error).message || (chunkError as Error)?.message || "download failed"));
   }
 }
 
-async function checkRateLimit(supabase: ReturnType<typeof createClient>, bucket: string) {
+async function checkRateLimit(supabase: ReturnType<typeof createClient<any>>, bucket: string) {
   const { error } = await supabase.rpc("nativize_check_rate_limit", { bucket, max_hits: MIGRATION_RATE_LIMIT_HITS, window_seconds: 900 });
   if (error && /too many requests/i.test(error.message || "")) {
     throw Object.assign(new Error("Too many migration requests. Wait a few minutes."), { status: 429 });
@@ -247,7 +248,7 @@ async function phaseSchema(helperUrl: string, helperKey: string, conn: string) {
     for (const t of (schema.types as string[] || [])) await run(t);
     for (const t of (schema.tables as Array<{ name: string; ddl: string }> || [])) await runCritical(t.ddl, "Could not create table " + t.name);
     const existing = await sql`select table_name from information_schema.tables where table_schema='public' and table_type='BASE TABLE'`;
-    const existingNames = new Set(existing.map((r) => String(r.table_name)));
+    const existingNames = new Set(existing.map((r: { table_name: string }) => String(r.table_name)));
     const tableNames = (schema.tableNames as string[] || []).filter((n) => IDENT_RE.test(n) && existingNames.has(n));
     return {
       ok: true, done: true, applied,
@@ -310,13 +311,39 @@ async function phaseAuth(helperUrl: string, helperKey: string, conn: string, cur
   } finally { await sql.end({ timeout: 5 }).catch(() => {}); }
 }
 
-async function phaseStorage(helperUrl: string, helperKey: string, targetUrl: string, targetKey: string, cursor: { i: number }, skipStorage: string[] = []) {
+type StorageObject = { bucket_id: string; name: string };
+type StorageFailure = StorageObject & { reason: string };
+
+async function uploadStorageObject(targetUrl: string, targetKey: string, file: StorageObject, obj: Awaited<ReturnType<typeof fetchStorageObject>>) {
+  const path = encodeURIComponent(file.bucket_id) + "/" + file.name.split("/").map(encodeURIComponent).join("/");
+  const response = await fetch(targetUrl + "/storage/v1/object/" + path, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + targetKey, apikey: targetKey, "Content-Type": obj.contentType, "x-upsert": "true" },
+    body: obj.body,
+  });
+  if (!response.ok) throw new Error("Target upload failed (" + response.status + "). Check the destination storage settings and try again.");
+}
+
+async function retryStorageObject(helperUrl: string, helperKey: string, targetUrl: string, targetKey: string, value: unknown) {
+  const file = value as Partial<StorageObject> | null;
+  if (!file || typeof file.bucket_id !== "string" || !file.bucket_id || file.bucket_id.length > 255 || file.bucket_id.includes("/") ||
+    typeof file.name !== "string" || file.name.length > 1024 || file.name.split("/").some((part) => !part || part === "." || part === "..")) {
+    throw Object.assign(new Error("Invalid storage file."), { status: 400 });
+  }
+  const object = { bucket_id: file.bucket_id, name: file.name };
+  const data = await fetchStorageObject(helperUrl, helperKey, object.bucket_id, object.name);
+  await uploadStorageObject(targetUrl, targetKey, object, data);
+  return { ok: true, done: true, uploaded: 1 };
+}
+
+async function phaseStorage(helperUrl: string, helperKey: string, targetUrl: string, targetKey: string, cursor: { i: number }, skipStorage: string[] = [], reportStorage = false) {
   // Build the full object list once (cheap) and page through it by index.
   const list = await callHelper(helperUrl, helperKey, { action: "storage_list" });
   const buckets = (list.buckets as Array<{ id: string; name: string; public: boolean }>) || [];
-  const objects = (list.objects as Array<{ bucket_id: string; name: string }>) || [];
+  const objects = (list.objects as StorageObject[]) || [];
   const i = Math.max(0, cursor.i | 0);
   const warnings: string[] = [];
+  const failedFiles: StorageFailure[] = [];
   const skipped = new Set(skipStorage.map(String).filter((n) => n && n.length < 1024).slice(0, 200));
 
   if (i === 0) {
@@ -347,28 +374,25 @@ async function phaseStorage(helperUrl: string, helperKey: string, targetUrl: str
     const o = objects[j];
     if (!o || !o.name) continue;
     const skipKey = o.bucket_id + "/" + o.name;
-    if (skipped.has(o.name) || skipped.has(skipKey)) {
+    if (!reportStorage && (skipped.has(o.name) || skipped.has(skipKey))) {
       warnings.push("skipped unreadable storage file " + skipKey);
       continue;
     }
-    try {
-      const obj = await fetchStorageObject(helperUrl, helperKey, o.bucket_id, o.name);
-      const up = await fetch(targetUrl + "/storage/v1/object/" + encodeURIComponent(o.bucket_id) + "/" + o.name.split("/").map(encodeURIComponent).join("/"), {
-        method: "POST",
-        headers: { Authorization: "Bearer " + targetKey, apikey: targetKey, "Content-Type": String(obj.contentType || "application/octet-stream"), "x-upsert": "true" },
-        body: obj.body,
-      });
-      if (up.ok) uploaded++; else throw new Error("target upload failed " + up.status);
-    } catch (e) {
+    let obj: Awaited<ReturnType<typeof fetchStorageObject>>;
+    try { obj = await fetchStorageObject(helperUrl, helperKey, o.bucket_id, o.name); }
+    catch (e) {
       const msg = redact((e as Error).message);
-      if (/Source helper could not download this storage object|Source helper: download failed 400|download failed 400/i.test(msg)) {
+      if (/Source helper could not download this storage object|download failed 400/i.test(msg)) {
+        if (reportStorage) failedFiles.push({ bucket_id: o.bucket_id, name: o.name, reason: msg });
         warnings.push("skipped unreadable storage file " + skipKey + ": source storage returned an unrecoverable download error");
         continue;
       }
       throw new Error("Storage file " + o.name + ": " + msg);
     }
+    try { await uploadStorageObject(targetUrl, targetKey, o, obj); uploaded++; }
+    catch (e) { throw new Error("Storage file " + o.name + ": " + redact((e as Error).message)); }
   }
-  return { ok: true, done: end >= objects.length, cursor: { i: end }, total: objects.length, processed: end, uploaded, warnings: warnings.slice(0, 10) };
+  return { ok: true, done: end >= objects.length, cursor: { i: end }, total: objects.length, processed: end, uploaded, failedFiles, warnings: reportStorage ? [] : warnings };
 }
 
 async function phaseFinalize(helperUrl: string, helperKey: string, conn: string) {
@@ -418,7 +442,8 @@ Deno.serve(async (req) => {
       .from("migration_credits").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("status", "unused");
     const hasAccess = isMax || (creditCount || 0) > 0;
 
-    if (phase === "test") {
+    let targetRef: string | null = null;
+    if (phase === "test" && !projectId) {
       // Connection tests run before a project/credit is created — gate on entitlement only.
       if (!hasAccess) return json({ error: "Migration access required (Max or a single-migration credit)." }, 402);
     } else {
@@ -426,12 +451,22 @@ Deno.serve(async (req) => {
       // consumed a credit (or the user is on Max), so ownership = paid.
       if (!UUID_RE.test(projectId)) return json({ error: "Invalid project." }, 400);
       const { data: project } = await admin
-        .from("migration_projects").select("id,user_id").eq("id", projectId).eq("user_id", userId).maybeSingle();
+        .from("migration_projects").select("id,user_id,target_project_ref").eq("id", projectId).eq("user_id", userId).maybeSingle();
       if (!project) return json({ error: "Migration project not found for your account." }, 403);
+      targetRef = project.target_project_ref;
     }
     const helperUrl = safeHelperUrl(body.helperUrl);
     const helperKey = String(body.helperKey || "");
     if (!/^nzmig_[a-f0-9]{8,}$/.test(helperKey)) return json({ error: "Invalid helper access key." }, 400);
+    if (targetRef && safeTargetUrl(body.targetUrl) !== "https://" + targetRef + ".supabase.co") {
+      return json({ error: "Use the original destination Supabase project to continue this migration." }, 400);
+    }
+    if (targetRef && ["test", "schema", "data", "auth", "finalize"].includes(phase)) {
+      const connection = new URL(assertConn(body.targetConn));
+      const direct = connection.hostname === "db." + targetRef + ".supabase.co";
+      const pooler = connection.hostname.endsWith(".pooler.supabase.com") && connection.username === "postgres." + targetRef;
+      if (!direct && !pooler) return json({ error: "The database connection does not match this migration's destination." }, 400);
+    }
 
     let result: Record<string, unknown>;
     if (phase === "test") {
@@ -445,7 +480,9 @@ Deno.serve(async (req) => {
       result = await phaseAuth(helperUrl, helperKey, assertConn(body.targetConn), (body.cursor as { offset: number }) || { offset: 0 });
     } else if (phase === "storage") {
       const skipStorage = (Array.isArray(body.skipStorage) ? body.skipStorage : []).map(String).slice(0, 200);
-      result = await phaseStorage(helperUrl, helperKey, safeTargetUrl(body.targetUrl), String(body.targetKey || ""), (body.cursor as { i: number }) || { i: 0 }, skipStorage);
+      result = await phaseStorage(helperUrl, helperKey, safeTargetUrl(body.targetUrl), String(body.targetKey || ""), (body.cursor as { i: number }) || { i: 0 }, skipStorage, body.reportStorage === true);
+    } else if (phase === "storage_retry") {
+      result = await retryStorageObject(helperUrl, helperKey, safeTargetUrl(body.targetUrl), String(body.targetKey || ""), body.file);
     } else if (phase === "finalize") {
       result = await phaseFinalize(helperUrl, helperKey, assertConn(body.targetConn));
     } else {
