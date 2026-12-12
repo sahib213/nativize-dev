@@ -133,6 +133,30 @@
     <!-- The panel mounts here (reuses the extension's full builder UI) -->
     <div id="studioMount" class="studio-mount"></div>
 
+    <section class="studio-utilities" aria-label="Release tools">
+      <details>
+        <summary>App Store readiness</summary>
+        <p>Check the current builder settings and see which steps still need testing before submission.</p>
+        <button class="btn btn-glass" id="studioReadiness" type="button">Check readiness</button>
+        <ul id="studioReadinessResults" class="studio-checklist" aria-live="polite"></ul>
+        <a href="https://developer.apple.com/app-store/review/guidelines/" target="_blank" rel="noopener noreferrer">Apple’s App Review Guidelines</a>
+      </details>
+      <details>
+        <summary>Send a test push</summary>
+        <p>Try one device on a paid Studio plan. Copy the Firebase registration token from your app on a real device. Use a short-lived Google access token with Firebase Messaging access.</p>
+        <form id="studioPushTest" class="studio-push-form" method="post" autocomplete="off" novalidate>
+          <label>Firebase project ID <input name="project" type="text" maxlength="30" spellcheck="false" required></label>
+          <label>Device registration token <input name="deviceToken" type="password" maxlength="4096" required></label>
+          <label>Google access token <input name="googleToken" type="password" maxlength="4096" required></label>
+          <label>Title <input name="title" type="text" maxlength="80" placeholder="Nativize test"></label>
+          <label>Message <input name="body" type="text" maxlength="250" placeholder="Your app can receive push notifications."></label>
+          <button class="btn btn-glass" type="submit">Send test</button>
+        </form>
+        <p id="studioPushStatus" role="status"></p>
+        <a href="https://firebase.google.com/docs/cloud-messaging/send/v1-api" target="_blank" rel="noopener noreferrer">Firebase access token setup</a>
+      </details>
+    </section>
+
     <p class="studio-note">
       Your GitHub connection stays in your browser session and is used only for
       secure downloads and repository actions. Store credentials become encrypted GitHub Actions secrets.
@@ -141,14 +165,15 @@
 
   <!-- Shared runtime (same modules the extension uses) -->
   <script src="/lib/plans.js?v=20260629-paid-perms"></script>
-  <script src="/lib/billing.js?v=20260709-subscription-cancel"></script>
+  <script src="/lib/billing.js?v=20261212-features"></script>
   <script src="/lib/kit-generator.js?v=20260630-branded-downloads"></script>
   <script src="/lib/zip.js?v=20260630-download-fix"></script>
   <script src="/lib/vendor/tweetnacl.js?v=20260627-authlock"></script>
   <script src="/lib/vendor/blake2b.js?v=20260627-authlock"></script>
   <script src="/lib/sealedbox.js?v=20260627-authlock"></script>
-  <script src="/lib/github.js?v=20260630-download-fix"></script>
+  <script src="/lib/github.js?v=20261212-features"></script>
   <script src="/lib/panel.js?v=20260701-centered-icons-video"></script>
-  <script src="/app.js?v=20260710-persistent-auth"></script>
+  <script src="/lib/project-checks.js?v=20261212-features"></script>
+  <script src="/app.js?v=20261212-features"></script>
 </body>
 </html>

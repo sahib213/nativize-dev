@@ -42,6 +42,12 @@
 .mig-sheet .lead { color: var(--muted); font-size: 14.5px; line-height: 1.55; margin: 0 0 18px; max-width: 620px; }
 .mig-actions { display: flex; gap: 12px; align-items: center; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
 .mig-actions .spacer { flex: 1; }
+.mig-feature { margin: 20px 0 0; padding: 17px 0; border-top: 1px solid var(--border); }
+.mig-feature h3 { font-size: 16px; margin: 0 0 5px; }
+.mig-feature p, .mig-feature li, .mig-tool-results li { color: var(--muted); font-size: 13px; margin: 6px 0; overflow-wrap: anywhere; }
+.mig-feature .btn, #mtStatus .btn { margin-top: 9px; }
+.mig-check small { display: block; color: var(--muted); margin-top: 4px; max-width: 62ch; }
+.mig-feature ul, .mig-tool-results { padding-left: 22px; }
 @media (max-width: 560px) { .mig-sheet { padding: 24px 20px; } .mig-actions { flex-wrap: wrap; } .mig-actions .btn { flex: 1; justify-content: center; } }
 
 /* ---- Connection card (the "link an account" model) ---- */

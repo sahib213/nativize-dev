@@ -518,6 +518,58 @@
   });
   window.__nzStudio = panel;
 
+  var readiness = $("studioReadiness");
+  if (readiness && window.NativizeProjectChecks) readiness.onclick = async function () {
+    var button = this;
+    var state = panel.getState ? panel.getState() : load(K.cfg, {});
+    var results = $("studioReadinessResults");
+    button.disabled = true; results.textContent = "Checking builder settings…";
+    var files = {};
+    var scanNote = "";
+    var token = loadText(K.token);
+    try {
+      if (state.githubRepo && token) {
+        var scan = await GitHub.inspectRepo(state.githubRepo, token, function (path) {
+          return /privacy|delete[-_]?(?:account|profile)|account[-_]?deletion/i.test(path) && window.NativizeProjectChecks.safeCandidate(path);
+        });
+        files = scan.files;
+        if (!scan.complete) scanNote = "Repository scan was partial.";
+      } else scanNote = "Repository was not scanned. Connect it to include repository hints.";
+    } catch (_e) { scanNote = "Could not scan your repository. Builder and manual checks are still shown."; }
+    results.replaceChildren();
+    window.NativizeProjectChecks.releaseChecks(state, files).forEach(function (check) {
+      var row = document.createElement("li"), title = document.createElement("strong"), message = document.createElement("span");
+      title.textContent = check.title + " · " + check.status;
+      message.textContent = check.explanation;
+      row.append(title, message); results.appendChild(row);
+    });
+    if (scanNote) { var note = document.createElement("li"); note.textContent = scanNote; results.appendChild(note); }
+    button.disabled = false;
+  };
+
+  var pushForm = $("studioPushTest");
+  if (pushForm) pushForm.onsubmit = async function (event) {
+    event.preventDefault();
+    var button = this.querySelector("button");
+    var status = $("studioPushStatus");
+    if (!supabaseAccess) { status.textContent = "Sign in with GitHub first."; return; }
+    if (!this.reportValidity()) return;
+    var form = this;
+    var data = Object.fromEntries(new FormData(form));
+    button.disabled = true; status.textContent = "Sending one test…";
+    try {
+      var result;
+      try { result = await Billing.sendPushTest(supabaseAccess, data); }
+      catch (err) { if (!shouldRefresh(err)) throw err; await renewSession(); result = await Billing.sendPushTest(supabaseAccess, data); }
+      if (!result.accepted) throw new Error("Firebase did not confirm acceptance.");
+      status.textContent = "Firebase accepted the test. Check the physical device to confirm delivery.";
+    } catch (e) { status.textContent = e.message; }
+    finally {
+      form.elements.googleToken.value = form.elements.deviceToken.value = "";
+      data.googleToken = data.deviceToken = ""; button.disabled = false;
+    }
+  };
+
   renderPlan();
 
   var query = new URLSearchParams(window.location.search);

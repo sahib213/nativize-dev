@@ -94,3 +94,31 @@ Subscribe it to:
 - `customer.subscription.deleted`
 
 The extension and website use the publishable Supabase anon key only. Stripe secret keys and webhook secrets stay in Supabase.
+
+## Migration background worker and Studio release tools
+
+The website, `migration-run`, and the generated source helper should be upgraded together. Previous source helpers still support regular copies, but cannot provide the new inventory, verification or final-sync actions. Foreground migrations do not require a queue.
+
+For an isolated staging project first:
+
+1. Apply `20261212075515_migration_background_jobs.sql` after the existing migration schema. The job table and claim function are restricted to `service_role`.
+2. Deploy `migration-run` and `push-test` with `--no-verify-jwt`. They validate browser bearer tokens using Supabase Auth themselves. The worker additionally accepts only its separate `MIGRATION_RUNNER_TOKEN` for `background_tick`.
+3. Generate independent secrets: `MIGRATION_QUEUE_KEY` is 32 random bytes encoded in base64 (for example `openssl rand -base64 32`); `MIGRATION_RUNNER_TOKEN` should be at least 40 random ASCII characters (for example `openssl rand -hex 32`). Store them as Edge Function secrets. Store only the runner token and function URL in Vault for the scheduled call; never set credentials in the checked-in SQL.
+4. Enable `pg_cron` and `pg_net` and schedule a request every minute, even when intake is disabled. In Vault, use the names `nativize_migration_runner_token` and `nativize_migration_runner_url` (the latter is the full `/functions/v1/migration-run` URL). Run the following in the staging SQL editor:
+
+```sql
+select cron.schedule('nativize-migration-worker', '* * * * *', $job$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name='nativize_migration_runner_url' limit 1),
+    headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer ' ||
+      (select decrypted_secret from vault.decrypted_secrets where name='nativize_migration_runner_token' limit 1)),
+    body := '{"phase":"background_tick"}'::jsonb,
+    timeout_milliseconds := 120000
+  );
+$job$);
+```
+
+5. Verify the scheduled response, then set `MIGRATION_BACKGROUND_ENABLED=true` to allow new jobs. Test start/close/reopen, cancellation, credential erasure, and notification on an isolated transfer. Keep the worker running when turning off intake so it can finish or expire existing jobs. Email uses the existing Resend configuration and only sends to a confirmed account email. Rotate the queue key only after draining active jobs.
+6. Test the Studio relay with a paid account, Firebase HTTP v1 permission, a short-lived Google access token, and the registration token from your test app. Acceptance by Google is separate from delivery on-device. See [Firebase HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api) and [Supabase scheduled Edge Functions](https://supabase.com/docs/guides/functions/schedule-functions).
+
+Background status records retain a compact summary without credentials. A failed terminal job is not resumed automatically. Use a fresh destination when restarting a failed transfer, and review any partial writes in the original destination first. Verification currently compares counts, policy counts and storage file names/sizes. Verify login, RLS behavior and file contents separately.

@@ -84,6 +84,16 @@ Migration project URLs use `/migration/:id` plus `/secrets`, `/commands`, and
 `/testing`. `vercel.json` and `_redirects` rewrite those routes to the private
 project shell; `404.html` provides the equivalent fallback for GitHub Pages.
 
+Migration review offers preflight, a schema-only sandbox, and optional background
+jobs when the host worker is configured. A foreground copy can run final sync
+after source writes stop, then verify counts and object metadata before clearing
+temporary access. `/migration/tools/` generates customer-owned GitHub Actions
+kits for Supabase function deployment and backups, and can create a draft PR for
+public project-reference changes. Review the draft yourself before merging it.
+Studio release tools provide a pre-submission checklist and a paid one-device
+Firebase test. See the [hosting checklist](../supabase/README.md) for credentials,
+worker scheduling and live acceptance checks.
+
 ## Notes
 
 - Respects `prefers-reduced-motion`. Platform icons + favicon are inline SVG.

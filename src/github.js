@@ -411,6 +411,55 @@
     return getZip().toBlob(files);
   }
 
+  async function inspectRepo(repoStr, token, pick) {
+    var r = splitRepo(repoStr);
+    var base = "/repos/" + r.owner + "/" + r.repo;
+    var info = await gh("GET", base, token);
+    var branch = info.default_branch || "main";
+    var ref = await gh("GET", base + "/git/ref/heads/" + encodeURIComponent(branch), token);
+    var sha = ref.object.sha;
+    var commit = await gh("GET", base + "/git/commits/" + sha, token);
+    var tree = await gh("GET", base + "/git/trees/" + commit.tree.sha + "?recursive=1", token);
+    var eligible = (tree.tree || []).filter(function (node) { return node.type === "blob" && ["100644", "100755"].includes(node.mode) && pick(node.path); });
+    var queue = eligible.slice(0, 360).filter(function (node) { return typeof node.size === "number" && node.size <= MAX_FILE_BYTES; });
+    var complete = !tree.truncated && eligible.length === queue.length;
+    var files = Object.create(null), modes = Object.create(null);
+    var bytes = 0;
+    async function worker() {
+      while (queue.length) {
+        var node = queue.shift();
+        if (bytes + node.size > 5_000_000) { complete = false; continue; }
+        bytes += node.size;
+        var blob = await gh("GET", base + "/git/blobs/" + node.sha, token);
+        if (blob.encoding !== "base64") { complete = false; continue; }
+        try { files[node.path] = new TextDecoder("utf-8", { fatal: true }).decode(b64ToBytes(blob.content)); modes[node.path] = node.mode; }
+        catch (_e) { complete = false; }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(5, queue.length) }, worker));
+    return { repo: r.owner + "/" + r.repo, branch: branch, sha: sha, tree: commit.tree.sha, files: files, modes: modes, complete: complete };
+  }
+
+  async function createReviewPullRequest(snapshot, token, changes, description) {
+    validateFileMap(changes);
+    var r = splitRepo(snapshot.repo);
+    var base = "/repos/" + r.owner + "/" + r.repo;
+    var ref = await gh("GET", base + "/git/ref/heads/" + encodeURIComponent(snapshot.branch), token);
+    if (ref.object.sha !== snapshot.sha) throw new Error("The base branch changed. Scan again before creating the draft.");
+    var tree = await gh("POST", base + "/git/trees", token, { base_tree: snapshot.tree, tree: Object.keys(changes).map(function (path) {
+      return { path: path, content: changes[path], mode: snapshot.modes[path] === "100755" ? "100755" : "100644", type: "blob" };
+    }) });
+    var commit = await gh("POST", base + "/git/commits", token, { tree: tree.sha, parents: [snapshot.sha], message: "Prepare Nativize Supabase switch-over" });
+    var branch = "nativize/supabase-switch-" + commit.sha.slice(0, 12);
+    await gh("POST", base + "/git/refs", token, { ref: "refs/heads/" + branch, sha: commit.sha });
+    try {
+      var pull = await gh("POST", base + "/pulls", token, { title: "Prepare Supabase switch-over", head: branch, base: snapshot.branch, draft: true,
+        body: description || "Review the updated public project references. Set the destination publishable key in your hosting platform and verify sign-in before merging." });
+      if (Number.isSafeInteger(pull.number) && pull.number > 0) return { url: "https://github.com/" + r.owner + "/" + r.repo + "/pull/" + pull.number };
+    } catch (_e) { throw new Error("GitHub created the review branch " + branch + " but did not open a draft pull request. Open it from your repository."); }
+    return { url: "https://github.com/" + r.owner + "/" + r.repo + "/compare/" + encodeURIComponent(snapshot.branch) + "..." + branch + "?expand=1" };
+  }
+
   /**
    * Does this repo already have a Nativize kit? Lets the UI offer "Update &
    * rebuild" / "Just rebuild" instead of the full first-time setup, so users
@@ -448,6 +497,7 @@
   return {
     pushKit: pushKit, setSecrets: setSecrets, triggerWorkflow: triggerWorkflow, splitRepo: splitRepo,
     findWorkflowRun: findWorkflowRun, getRun: getRun, listArtifacts: listArtifacts, buildAndWait: buildAndWait,
-    downloadRepoZip: downloadRepoZip, downloadArtifact: downloadArtifact, detectKit: detectKit, rebuild: rebuild
+    downloadRepoZip: downloadRepoZip, downloadArtifact: downloadArtifact, detectKit: detectKit, rebuild: rebuild,
+    inspectRepo: inspectRepo, createReviewPullRequest: createReviewPullRequest
   };
 });

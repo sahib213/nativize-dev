@@ -43,3 +43,16 @@
   .plan-bar { flex-direction: column; }
   .plan-bar-right { min-width: 0; width: 100%; }
 }
+.studio-utilities { margin: 24px 0 0; max-width: 600px; }
+.studio-utilities details { border-top: 1px solid var(--border); padding: 15px 0; }
+.studio-utilities summary { font-weight: 700; cursor: pointer; }
+.studio-utilities p, .studio-checklist span { color: var(--muted); font-size: 13px; }
+.studio-utilities p { margin: 10px 0; }
+.studio-utilities a { color: #c4b5fd; font-size: 13px; }
+.studio-checklist { list-style: none; padding: 0; }
+.studio-checklist li { padding: 9px 0; }
+.studio-checklist strong, .studio-checklist span { display: block; }
+.studio-push-form { display: grid; gap: 12px; }
+.studio-push-form label { display: grid; gap: 4px; font-size: 13px; }
+.studio-push-form input { color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 7px; padding: 9px 11px; min-width: 0; font: inherit; }
+.studio-push-form button { justify-self: start; }

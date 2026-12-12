@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const wizard = fs.readFileSync(path.join(__dirname, "../website/migration.js"), "utf8");
 
-function browser({ draft, access, step, saved, projects, view = "wizard", query = "", create }) {
+function browser({ draft, access, step, saved, projects, view = "wizard", query = "", create, inspection = false }) {
   const data = saved || new Map([["nz_migration_draft_v2", JSON.stringify(draft)]]);
   const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
   const local = new Map([["nz_web_supabase_access", "session"]]);
@@ -18,6 +18,7 @@ function browser({ draft, access, step, saved, projects, view = "wizard", query 
   }
   const root = getElementById("migrationApp");
   root.dataset.view = view;
+  if (inspection) root.dataset.inspection = "on";
   const history = [];
   const context = vm.createContext({
     window: { NativizeBilling: {
@@ -36,6 +37,38 @@ function browser({ draft, access, step, saved, projects, view = "wizard", query 
 }
 
 const settled = () => new Promise(resolve => setImmediate(resolve));
+
+test("schema-only rehearsal excludes production records and reports verification differences before cleanup", async () => {
+  const target = "abcdefghijklmnopqrst";
+  const source = "zyxwvutsrqponmlkjihg";
+  const phases = [];
+  const draft = { step: 1, name: "Rehearsal", projectId: "paid-project", schemaOnly: true, targetUrl: "https://" + target + ".supabase.co", targetEmpty: true, source: { users: 32, objects: 9 }, helperUrl: "https://" + source + ".supabase.co/functions/v1/migrate-helper", accessKey: "fixture-access" };
+  const app = browser({ draft, access: { access: "none" }, inspection: true, step(payload) {
+    phases.push(payload.phase);
+    if (payload.phase === "background_available") return { available: false };
+    assert.equal(payload.schemaOnly, true);
+    if (payload.phase === "schema") return { tableNames: ["widgets"], applied: 1 };
+    if (payload.phase === "finalize") return { done: true };
+    if (payload.phase === "verify") {
+      if (payload.cursor.section === "inventory") return { tables: [{ name: "widgets" }], buckets: [], rows: [] };
+      return { done: true, issueCount: 1, rows: [{ name: "widgets", issues: ["Policy counts differ"] }] };
+    }
+    throw new Error("Unexpected phase " + payload.phase);
+  } });
+  await settled();
+  enterDestination(app, target);
+  app.getElementById("tgNext").onclick();
+  app.getElementById("rvStart").onclick();
+  await settled();
+  assert.match(app.root.innerHTML, /Check your sandbox/);
+  await app.getElementById("verifyTransfer").onclick();
+  assert.match(app.root.innerHTML, /Policy counts differ/);
+  assert.deepEqual(phases, ["background_available", "schema", "finalize", "verify", "verify"]);
+  app.getElementById("verifyFinish").onclick();
+  await settled();
+  assert.match(app.root.innerHTML, /Sandbox rehearsal complete/);
+  assert.equal(app.data.has("nz_migration_draft_v2"), false);
+});
 
 function enterDestination(app, target) {
   const connection = app.getElementById("tgConn");

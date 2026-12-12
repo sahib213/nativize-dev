@@ -41,7 +41,8 @@ function publicHtmlFiles() {
 const PRIVATE_OR_ROUTER_SHELLS = new Set([
   "website/404.html",
   "website/migration/new/index.html",
-  "website/migration/project/index.html"
+  "website/migration/project/index.html",
+  "website/migration/tools/index.html"
 ]);
 
 function pathForUrl(url) {

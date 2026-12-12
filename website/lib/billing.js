@@ -85,9 +85,6 @@
     if (!f) throw new Error("No fetch available.");
     return f;
   }
-  function wait(ms) {
-    return new Promise(function (resolve) { setTimeout(resolve, ms); });
-  }
 
   function authHeaders(accessToken) {
     return {
@@ -333,23 +330,32 @@
   async function runMigrationStep(accessToken, payload, opts) {
     if (!accessToken) throw new Error("Sign in is required.");
     var base = (opts && opts.supabaseUrl) || SUPABASE_URL;
-    var res, lastErr;
-    for (var attempt = 0; attempt < 3; attempt++) {
+    var res;
+    var attempts = payload && payload.phase === "background_start" ? 1 : 3;
+    for (var attempt = 0; attempt < attempts; attempt++) {
       try {
         res = await doFetch(opts)(base + "/functions/v1/migration-run", {
-          method: "POST",
-          headers: authHeaders(accessToken),
-          body: JSON.stringify(payload || {})
+          method: "POST", headers: authHeaders(accessToken), body: JSON.stringify(payload || {})
         });
         break;
-      } catch (e) {
-        lastErr = e;
-        if (attempt < 2) await wait(700 * (attempt + 1));
+      } catch (_e) {
+        if (attempt + 1 < attempts) await new Promise(function (resolve) { setTimeout(resolve, 700 * (attempt + 1)); });
       }
     }
     if (!res) throw new Error("Could not reach the migration service. Check your connection, then retry this step.");
     var data = await readJson(res);
     if (!res.ok) throw apiError(res, data, "Migration step failed.");
+    return data;
+  }
+
+  async function sendPushTest(accessToken, payload, opts) {
+    if (!accessToken) throw new Error("Sign in is required.");
+    var base = (opts && opts.supabaseUrl) || SUPABASE_URL;
+    var res = await doFetch(opts)(base + "/functions/v1/push-test", {
+      method: "POST", headers: authHeaders(accessToken), body: JSON.stringify(payload), cache: "no-store"
+    });
+    var data = await readJson(res);
+    if (!res.ok) throw apiError(res, data, "Could not send the push test.");
     return data;
   }
 
@@ -529,6 +535,7 @@
     saveMigrationScan: saveMigrationScan,
     saveMigrationFiles: saveMigrationFiles,
     runMigrationStep: runMigrationStep,
+    sendPushTest: sendPushTest,
     logMigrationEvent: logMigrationEvent,
     updateMigrationStatus: updateMigrationStatus,
     listMigrationProjects: listMigrationProjects,
