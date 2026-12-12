@@ -16,7 +16,7 @@
   var root = document.getElementById("migrationApp");
   var Billing = window.NativizeBilling;
   var Helper = window.NativizeMigrationHelper;
-  if (!root || !Billing || !Helper) { if (root) root.innerHTML = '<div class="mig-loading">Migration failed to load. Refresh the page.</div>'; return; }
+  if (!root || !Billing || (!Helper && root.dataset.view !== "project")) { if (root) root.innerHTML = '<div class="mig-loading">Migration failed to load. Refresh the page.</div>'; return; }
 
   var SESSION = { access: "nz_web_supabase_access", refresh: "nz_web_supabase_refresh" };
   var K = { draft: "nz_migration_draft_v2", verifier: "nz_migration_pkce_verifier", pending: "nz_migration_pending" };
@@ -37,13 +37,14 @@
   var completedMigration = null;
   var access = null;         // { access:'max'|'credit'|'none', credits_available }
   var runState = null;       // live run progress
-  var busy = false;
+  var checkoutPending = false;
+  var singleOffer = null;
 
   function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function load(key, fb) { try { return JSON.parse(sessionStorage.getItem(key)) || fb; } catch (_e) { return fb; } }
   function save() { try { sessionStorage.setItem(K.draft, JSON.stringify(draft)); } catch (_e) {} }
   function forgetCompletedMigrationInfo() {
-    completedMigration = { projectId: draft.projectId, source: draft.source || { tables: 0, users: 0, buckets: 0, objects: 0 } };
+    completedMigration = { projectId: draft.projectId, source: draft.source, report: runState };
     creds = { targetConn: "", targetKey: "" };
     runState = null;
     draft = { step: 4, accessKey: "", helperUrl: "", targetUrl: "", source: completedMigration.source, targetEmpty: null, projectId: completedMigration.projectId };
@@ -60,7 +61,16 @@
   function clearAuthParams() { var u = new URL(location.href); var ch = !!u.hash; u.hash = ""; ["code", "access_token", "refresh_token", "provider_token", "expires_at", "expires_in", "token_type", "state", "error", "error_description"].forEach(function (k) { if (u.searchParams.has(k)) { u.searchParams.delete(k); ch = true; } }); if (ch) history.replaceState(null, "", u.pathname + (u.search || "")); }
   function handleAuth() { var t = Billing.parseAuthTokens(location.href); if (t.error) { clearAuthParams(); return Promise.reject(new Error(t.error)); } if (!t.code) return Promise.resolve(); var v = sessionStorage.getItem(K.verifier) || ""; if (!v) { clearAuthParams(); return Promise.reject(new Error("Sign-in check failed. Start again.")); } return Billing.exchangeCodeForSession(t.code, v).then(function (s) { sessionStorage.removeItem(K.verifier); if (!s.accessToken) throw new Error("Sign-in did not return a session."); saveTokens(s); clearAuthParams(); }); }
   function currentUrl(params) { var u = new URL(location.href); u.hash = ""; u.search = ""; Object.keys(params || {}).forEach(function (k) { u.searchParams.set(k, params[k]); }); return u.toString(); }
-  function checkout(planId) { if (!accessToken) return signIn("checkout:" + planId); busy = true; render(); return api("checkout", [planId, { successUrl: currentUrl({ checkout: "success" }), cancelUrl: currentUrl({ checkout: "cancelled" }) }]).then(function (r) { location.href = r.url; }).catch(function (e) { busy = false; render(e.message); }); }
+  function checkout(planId) {
+    if (checkoutPending) return;
+    checkoutPending = true;
+    root.querySelectorAll("[data-migration-plan]").forEach(function (button) { button.disabled = true; });
+    var button = root.querySelector('[data-migration-plan="' + planId + '"]');
+    if (button) button.textContent = "Opening Stripe…";
+    return api("checkout", [planId, { successUrl: currentUrl({ checkout: "success" }), cancelUrl: currentUrl({ checkout: "cancelled" }) }])
+      .then(function (r) { location.href = r.url; })
+      .catch(function (e) { checkoutPending = false; render(e.message); });
+  }
 
   function renderSignIn(err) {
     root.innerHTML = head("Sign in once to securely load your migration access.") +
@@ -101,7 +111,7 @@
     var rows = [
       ["01", "Your own private key", "This helper only answers requests carrying the random key baked into your copy of the code. Nobody else — not even Nativize — can call it."],
       ["02", "Read-only &amp; open", "The helper only reads. You can see every line before you deploy it, and it never writes to or deletes from your Lovable project."],
-      ["03", "Keys never stored", "Your Supabase connection details stay in this browser tab and go straight to your own project. Nativize never saves or logs them."],
+      ["03", "Temporary credentials", "The migration service uses your credentials for the transfer. The wizard clears them from this tab when you finish."],
       ["04", "You remove it after", "When the migration is done, you delete the helper — the access closes with it."]
     ].concat(extra || []);
     return '<details class="mig-safe"><summary><span class="shield" aria-hidden="true"></span> Security and privacy <span class="chev">›</span></summary><div class="safe-body">' +
@@ -112,7 +122,7 @@
   function renderConnect(err) {
     var hasKey = !!draft.accessKey;
     var code = hasKey ? Helper.helperCode(draft.accessKey) : "";
-    var pinged = draft.source && (draft.source.tables || draft.source.users || draft.source.buckets);
+    var pinged = draft.source && (draft.source.connected || draft.source.tables || draft.source.users || draft.source.buckets);
     // Step 2 content: generate the unique key on the spot, then reveal the code.
     var codeStep = hasKey
       ? '<p>Open <b>Cloud → Edge Functions → migrate-helper → View code</b>, replace everything, and save.</p>' +
@@ -139,7 +149,10 @@
     var gen = document.getElementById("mhGen"); if (gen) gen.onclick = function () { draft.accessKey = Helper.randomKey(); save(); render(); toast("Your unique helper code is ready"); };
     var regen = document.getElementById("mhRegen"); if (regen) regen.onclick = function () { if (!confirm("Generate a new key? You'll need to paste and redeploy the helper code again.")) return; draft.accessKey = Helper.randomKey(); draft.source = { tables: 0, users: 0, buckets: 0, objects: 0 }; save(); render(); };
     var cp = document.querySelector("[data-copy-code]"); if (cp) cp.onclick = function () { navigator.clipboard.writeText(code).then(function () { toast("Helper code copied"); }); };
-    var urlEl = document.getElementById("mhUrl"); if (urlEl) urlEl.oninput = function () { draft.helperUrl = this.value.trim(); save(); };
+    var urlEl = document.getElementById("mhUrl"); if (urlEl) urlEl.oninput = function () {
+      draft.helperUrl = this.value.trim(); draft.source = null; draft.targetEmpty = null; save();
+      var next = document.getElementById("mhNext"); if (next) next.disabled = true;
+    };
     var testEl = document.getElementById("mhTest"); if (testEl) testEl.onclick = testLovable;
     var nextEl = document.getElementById("mhNext"); if (nextEl) nextEl.onclick = function () { draft.step = 1; save(); render(); };
   }
@@ -157,7 +170,7 @@
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
         if (!res.ok || !res.j.ok) throw new Error(res.j && res.j.error ? res.j.error : "Helper did not respond. Check it's deployed with verify_jwt = false and the code was saved.");
-        draft.source = { tables: res.j.tables || 0, users: res.j.users || 0, buckets: res.j.buckets || 0, objects: res.j.objects || 0 };
+        draft.source = { connected: true, tables: res.j.tables || 0, users: res.j.users || 0, buckets: res.j.buckets || 0, objects: res.j.objects || 0 };
         save(); render();
       })
       .catch(function (e) { renderConnect("Could not reach the helper: " + e.message); });
@@ -223,7 +236,7 @@
     if (!document.getElementById("tgBlank").checked) { renderTarget("Please confirm the target project is fresh / empty."); return; }
     creds.targetConn = conn; if (keyEl) creds.targetKey = keyEl.value.trim(); draft.targetUrl = derived.url; save();
     btn.disabled = true; btn.textContent = "Testing…";
-    api("runMigrationStep", [{ phase: "test", helperUrl: draft.helperUrl, helperKey: draft.accessKey, targetConn: conn, targetUrl: derived.url }])
+    api("runMigrationStep", [{ phase: "test", projectId: draft.projectId, helperUrl: draft.helperUrl, helperKey: draft.accessKey, targetConn: conn, targetUrl: derived.url }])
       .then(function (r) {
         if (!r.ok) throw new Error(r.error || "Target test failed.");
         draft.source = r.source || draft.source;
@@ -234,7 +247,19 @@
   }
 
   /* ---------- Step 2: Review + entitlement gate ---------- */
-  function loadAccess() { if (!accessToken) { access = { access: "none" }; return Promise.resolve(); } return api("migrationAccess").then(function (a) { access = a; render(); }).catch(function () { access = { access: "none" }; render(); }); }
+  function loadAccess() {
+    return api("migrationAccess").then(function (a) { access = a; render(); })
+      .catch(function () { render("Could not verify migration access. Try checking your access again."); });
+  }
+  function renderAccess(err) {
+    root.innerHTML = head() + progress(1) + '<div class="mig-sheet"><h2>Get migration access</h2>' +
+      '<p class="lead">You’ll need migration access before testing your Supabase connection.</p>' +
+      (err ? note("warn", esc(err)) : "") + paywall() +
+      '<div class="mig-actions"><button class="btn btn-ghost" id="accessBack">Back to Lovable</button><button class="btn btn-glass" id="reloadAccess">Check access again</button></div></div>';
+    document.getElementById("accessBack").onclick = function () { draft.step = 0; save(); render(); };
+    document.getElementById("reloadAccess").onclick = function () { this.disabled = true; loadAccess(); };
+    bindCheckout();
+  }
   function renderReview(err) {
     var s = draft.source || {};
     var stats = '<div class="mig-stats">' +
@@ -244,6 +269,8 @@
       gate = '<div class="mig-note">Sign in to check your access.</div><button class="btn btn-primary" id="rvSignin">Sign in with GitHub</button>';
     } else if (!access) {
       gate = '<div class="mig-note">Checking your access…</div>';
+    } else if (draft.projectId) {
+      gate = note("ok", "This migration already has access. Continuing uses the same project.") + '<button class="btn btn-primary" id="rvStart">Continue migration</button>';
     } else if (access.access === "max") {
       gate = note("ok", "✓ Included with your <b>Max</b> plan — no credit used.") + '<button class="btn btn-primary" id="rvStart">Start migration →</button>';
     } else if (access.access === "credit") {
@@ -263,16 +290,34 @@
     document.getElementById("rvBack").onclick = function () { draft.step = 1; save(); render(); };
     var si = document.getElementById("rvSignin"); if (si) si.onclick = function () { signIn("review"); };
     var st = document.getElementById("rvStart"); if (st) st.onclick = startMigration;
-    var bm = document.getElementById("rvBuyMax"); if (bm) bm.onclick = function () { checkout("max"); };
-    var bo = document.getElementById("rvBuyOne"); if (bo) bo.onclick = function () { checkout("migration"); };
+    bindCheckout();
   }
   function stat(v, l) { return '<div class="mig-stat"><b>' + v + "</b><span>" + esc(l) + "</span></div>"; }
   function paywall() {
+    var singlePrice = singleOffer && singleOffer.available && formatOffer(singleOffer);
     return '<div class="mig-paywall"><p class="sub" style="text-align:center">Migration is included with Max, or buy a single migration.</p>' +
       '<div class="price-row">' +
-        '<div class="mig-pay-card card"><h3>Max</h3><div class="amt">$79 <span style="font-size:14px;color:var(--muted)">CAD/mo</span></div><ul><li>Unlimited migrations</li><li>Up to 10 native apps</li><li>Everything in Pro</li></ul><button class="btn btn-primary" id="rvBuyMax" style="width:100%">Get Max</button></div>' +
-        '<div class="mig-pay-card card"><h3>Single migration</h3><div class="amt" id="oneAmt">One-time</div><ul><li>One full migration run</li><li>Database + users + storage</li><li>No subscription</li></ul><button class="btn btn-glass" id="rvBuyOne" style="width:100%">Buy one migration</button></div>' +
+        '<div class="mig-pay-card card"><h3>Max</h3><div class="amt">$79 <span style="font-size:14px;color:var(--muted)">CAD/mo</span></div><ul><li>Unlimited migrations</li><li>Up to 10 native apps</li><li>Everything in Pro</li></ul><button class="btn btn-primary" data-migration-plan="max" style="width:100%">Get Max</button></div>' +
+        '<div class="mig-pay-card card"><h3>Single migration</h3><div class="amt" data-migration-price>' + (singlePrice ? esc(singlePrice) + ' one-time' : 'One-time') + '</div><ul><li>One migration credit</li><li>Database, users and storage</li><li>No subscription</li></ul><button class="btn btn-glass" data-migration-plan="migration" style="width:100%"' + (singlePrice ? '' : ' disabled') + '>' + (singlePrice ? 'Buy one migration' : singleOffer ? 'Currently unavailable' : 'Checking availability…') + '</button></div>' +
       '</div><p style="color:var(--muted);font-size:12.5px">You stay in control · No raw secrets stored · Safe, resumable transfer</p></div>';
+  }
+  function formatOffer(offer) { return new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD", currencyDisplay: "code" }).format(offer.unit_amount / 100); }
+  function bindCheckout() {
+    root.querySelectorAll("[data-migration-plan]").forEach(function (button) {
+      button.onclick = function () { checkout(button.dataset.migrationPlan); };
+    });
+    if (!singleOffer && root.querySelector('[data-migration-plan="migration"]')) {
+      Billing.migrationOffer().then(function (offer) { singleOffer = offer; })
+        .catch(function () { singleOffer = { available: false }; })
+        .then(function () {
+          var price = root.querySelector("[data-migration-price]");
+          var button = root.querySelector('[data-migration-plan="migration"]');
+          if (!price || !button || checkoutPending) return;
+          if (singleOffer.available) price.textContent = formatOffer(singleOffer) + " one-time";
+          button.disabled = !singleOffer.available;
+          button.textContent = singleOffer.available ? "Buy one migration" : "Currently unavailable";
+        });
+    }
   }
 
   /* ---------- Step 3: Run ---------- */
@@ -290,7 +335,8 @@
       tableNames: [],
       cursors: { data: { i: 0, offset: 0 }, auth: { offset: 0 }, storage: { i: 0 } },
       totals: { data: 0, auth: 0, storage: 0 },
-      skipStorage: [],
+      failedFiles: [],
+      storageExpected: 0,
       warnings: [],
       pct: 0,
       error: null,
@@ -300,14 +346,14 @@
   function startMigration() {
     if (!creds.targetConn || (needsStorageKey() && !creds.targetKey)) { draft.step = 1; save(); renderTarget("Re-enter your target connection string" + (needsStorageKey() ? " and secret key" : "") + " to start (not saved, for security)."); return; }
     var btn = document.getElementById("rvStart"); if (btn) { btn.disabled = true; btn.textContent = "Preparing…"; }
-    (draft.projectId ? Promise.resolve({ id: draft.projectId }) : api("createMigrationProject", [{ name: "Lovable → Supabase", source: "lovable", target: "supabase" }]))
+    (draft.projectId ? Promise.resolve({ id: draft.projectId }) : api("createMigrationProject", [{ name: "Lovable → Supabase", source: "lovable", target: "supabase", targetProjectRef: deriveTarget(creds.targetConn).ref }]))
       .then(function (created) {
         var id = Array.isArray(created) ? (created[0] && created[0].id) : created.id;
         if (!id) throw new Error("Could not create the migration project.");
         draft.projectId = id; draft.step = 3; save();
         runState = freshRunState();
         render();
-        runEngine();
+        api("updateMigrationStatus", [id, "run"]).catch(function () {}).then(runEngine);
       })
       .catch(function (e) {
         var extra = /PAYMENT_REQUIRED/.test(e.message) ? " No credit was used." : "";
@@ -327,7 +373,7 @@
     runState.error = null;
     runState.cursors = runState.cursors || { data: { i: 0, offset: 0 }, auth: { offset: 0 }, storage: { i: 0 } };
     runState.totals = runState.totals || { data: 0, auth: 0, storage: 0 };
-    function fail(i, msg) { runState.phases[i].status = "err"; runState.error = msg; renderRun(); }
+    function fail(i, msg) { runState.phases[Math.min(i, RUN_PHASES.length - 1)].status = "err"; runState.error = msg; renderRun(); }
     function done(i) { return runState.phases[i] && runState.phases[i].status === "done"; }
 
     function doSchema() {
@@ -380,12 +426,17 @@
       var cursor = runState.cursors.storage || { i: 0 };
       var uploaded = runState.totals.storage || 0;
       function loop() {
-        return api("runMigrationStep", [step4Payload({ phase: "storage", cursor: cursor, skipStorage: runState.skipStorage || [] })]).then(function (r) {
+        return api("runMigrationStep", [step4Payload({ phase: "storage", cursor: cursor, reportStorage: true })]).then(function (r) {
           if (r.error) throw new Error(r.error);
           addWarns(r.warnings); uploaded += (r.uploaded || 0); runState.totals.storage = uploaded;
+          runState.failedFiles = runState.failedFiles.concat(r.failedFiles || []);
+          if (!Array.isArray(r.failedFiles) && r.warnings && r.warnings.length) {
+            addWarns(["Some files were skipped. Download this report and copy the listed files manually."]);
+          }
+          runState.storageExpected = r.total || 0;
           if (r.cursor) { cursor = r.cursor; runState.cursors.storage = cursor; }
           if (r.done) { setPhase(3, "done", num(uploaded) + " files copied"); return; }
-          runState.phases[3].detail = "Copied " + num(r.processed || 0) + " / " + num(r.total || 0) + " files…"; renderRun();
+          runState.phases[3].detail = "Checked " + num(r.processed || 0) + " of " + num(r.total || 0) + " files…"; renderRun();
           return loop();
         });
       }
@@ -404,11 +455,11 @@
       .then(function () {
         runState.running = false;
         runState.pct = 100; renderRun();
-        return api("updateMigrationStatus", [draft.projectId, "test"])
-          .then(function () { return api("updateMigrationStatus", [draft.projectId, "done"]); })
-          .catch(function () {});
       })
-      .then(function () { draft.step = 4; forgetCompletedMigrationInfo(); render(); })
+      .then(function () {
+        if (runState.failedFiles.length) return renderStorageReview();
+        return finishMigration();
+      })
       .catch(function (e) { runState.running = false; fail(runState.phase, e.message); });
   }
 
@@ -418,8 +469,6 @@
     runState.phase = active < 0 ? runState.phases.length : active;
     var done = runState.pct >= 100;
     var panel = document.getElementById("runPanel");
-    var storageSkipMatch = runState.error && runState.error.match(/^Storage file ([^:]+):/);
-    var storageSkipButton = storageSkipMatch ? '<button class="btn btn-glass" id="runSkipStorage">Skip unreadable file</button>' : "";
     panel.innerHTML = '<div class="mig-run-head"><div class="mig-run-pct">' + runState.pct + '%</div><div class="mig-run-sub">' + (done ? "Wrapping up…" : runState.error ? "Paused" : "Migrating your app — keep this tab open") + '</div></div>' +
       '<div class="mig-bar"><i style="width:' + runState.pct + '%"></i></div>' +
       runState.phases.map(function (p) {
@@ -427,26 +476,91 @@
         return '<div class="mig-phase ' + p.status + '"><div class="ic">' + ic + '</div><div class="txt"><b>' + esc(p.label) + '</b><span>' + esc(p.detail || p.hint) + '</span></div></div>';
       }).join("") +
       (runState.warnings.length ? '<details class="mig-warns"><summary>' + num(runState.warnings.length) + ' notes / items to review</summary><ul>' + runState.warnings.slice(0, 60).map(function (w) { return "<li>" + esc(w) + "</li>"; }).join("") + "</ul></details>" : "") +
-      (runState.error ? note("err", "<b>Paused:</b> " + esc(runState.error)) + '<div class="mig-actions"><button class="btn btn-ghost" id="runBack">← Back</button><span class="spacer"></span>' + storageSkipButton + '<button class="btn btn-primary" id="runRetry">Retry this step</button></div>' : "");
-    var rb = document.getElementById("runBack"); if (rb) rb.onclick = function () { draft.step = 2; runState = null; root.dataset.rendered = ""; save(); render(); };
+      (runState.error ? note("err", "<b>Paused:</b> " + esc(runState.error)) + '<div class="mig-actions"><button class="btn btn-primary" id="runRetry">Retry this step</button></div>' : "");
     var rr = document.getElementById("runRetry"); if (rr) rr.onclick = function () { runState.error = null; renderRun(); runEngine(); };
-    var rs = document.getElementById("runSkipStorage"); if (rs) rs.onclick = function () {
-      var match = runState.error && runState.error.match(/^Storage file ([^:]+):/);
-      if (!match) return;
-      runState.skipStorage = runState.skipStorage || [];
-      if (runState.skipStorage.indexOf(match[1]) < 0) runState.skipStorage.push(match[1]);
-      addWarns(["Skipped unreadable storage file " + match[1] + " because the source storage API could not download it."]);
-      runState.error = null;
-      renderRun();
-      runEngine();
+  }
+
+  function reportSummary(report) {
+    return '<div class="mig-stats">' + stat(num(report.tableNames.length), "schema tables") +
+      stat(num(report.totals.data), "rows processed") + stat(num(report.totals.auth), "accounts processed") +
+      stat(num(report.totals.storage) + ' / ' + num(report.storageExpected), "files copied") + '</div>';
+  }
+
+  function reportNotes(report) {
+    if (!report.warnings.length && !report.failedFiles.length) return "";
+    return '<details class="mig-warns" open><summary>Items to review before switching</summary><ul>' +
+      report.failedFiles.map(function (file) { return '<li><b>' + esc(file.bucket_id + "/" + file.name) + '</b> · ' + esc(file.reason) + '</li>'; }).join("") +
+      report.warnings.map(function (warning) { return '<li>' + esc(warning) + '</li>'; }).join("") + '</ul></details>';
+  }
+
+  function renderStorageReview(err) {
+    root.innerHTML = head() + progress(3) + '<div class="mig-sheet"><h2>Review files that did not copy</h2>' +
+      '<p class="lead">Retry just these files using the same migration. Keep this tab open while you check the source files or redeploy the helper.</p>' +
+      (err ? note("warn", esc(err)) : "") + reportSummary(runState) + reportNotes(runState) +
+      '<div class="mig-actions"><button class="btn btn-glass" id="finishWithMissingFiles">Finish with remaining files skipped</button>' +
+      '<button class="btn btn-primary" id="retryMissingFiles">Retry failed files</button><button class="btn btn-ghost" id="downloadMigrationReport">Download report</button></div></div>';
+    document.getElementById("downloadMigrationReport").onclick = function () { downloadReport(runState); };
+    document.getElementById("finishWithMissingFiles").onclick = function () {
+      if (confirm("Finish without these files? This clears the migration credentials. You can still copy the listed files manually.")) finishMigration();
     };
+    document.getElementById("retryMissingFiles").onclick = function () {
+      this.disabled = true;
+      this.textContent = "Retrying files…";
+      document.getElementById("finishWithMissingFiles").disabled = true;
+      retryFailedFiles();
+    };
+  }
+
+  async function retryFailedFiles() {
+    var remaining = [];
+    for (var file of runState.failedFiles) {
+      try {
+        var result = await api("runMigrationStep", [step4Payload({ phase: "storage_retry", file: { bucket_id: file.bucket_id, name: file.name } })]);
+        if (result.uploaded !== 1) throw new Error("The destination did not confirm the upload.");
+        runState.totals.storage++;
+      } catch (err) {
+        remaining.push(Object.assign({}, file, { reason: err.message }));
+      }
+    }
+    runState.failedFiles = remaining;
+    if (remaining.length) renderStorageReview(num(remaining.length) + " files still need attention.");
+    else return finishMigration();
+  }
+
+  function finishMigration() {
+    var finishButton = document.getElementById("finishWithMissingFiles");
+    var retryButton = document.getElementById("retryMissingFiles");
+    if (finishButton) finishButton.disabled = true;
+    if (retryButton) retryButton.disabled = true;
+    return api("updateMigrationStatus", [draft.projectId, "test"])
+      .then(function (result) {
+        if (result.status === "done") return;
+        return api("updateMigrationStatus", [draft.projectId, "done"]);
+      })
+      .catch(function () { addWarns(["The transfer ended, but Nativize could not update the project status."]); })
+      .then(function () { forgetCompletedMigrationInfo(); render(); });
+  }
+
+  function downloadReport(report) {
+    var lines = ["Nativize migration report", "Schema tables: " + num(report.tableNames.length),
+      "Rows processed: " + num(report.totals.data), "Accounts processed: " + num(report.totals.auth),
+      "Files copied: " + num(report.totals.storage) + " of " + num(report.storageExpected), "", "Storage files still missing:"];
+    report.failedFiles.forEach(function (file) { lines.push(file.bucket_id + "/" + file.name + " — " + file.reason); });
+    lines.push("", "Other notes:", ...report.warnings, "", "Before switching: test logins, database access and storage, reconfigure auth providers, and redeploy edge functions.");
+    var url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain" }));
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = "nativize-migration-report.txt";
+    link.click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
   /* ---------- Step 4: Done ---------- */
   function renderDone() {
     root.dataset.rendered = "";
     var doneData = completedMigration || { projectId: draft.projectId, source: draft.source || { tables: 0, users: 0, buckets: 0, objects: 0 } };
-    var doneSource = doneData.source || {};
+    var report = doneData.report;
+    var needsReview = report && (report.failedFiles.length || report.warnings.length || report.totals.storage !== report.storageExpected);
     var cleanup = [
       ["Remove the migrate-helper function", "In Lovable: <code class=\"inline\">Remove the edge function \"migrate-helper\".</code> It was only for the export."],
       ["Delete the temporary secret key", "In Supabase → Settings → API Keys, delete the secret key you pasted here."],
@@ -459,15 +573,18 @@
     ];
     var body = '<div class="mig-sheet" style="text-align:center">' +
       '<div style="font-size:44px;line-height:1">🎉</div>' +
-      '<h2 style="margin-top:8px">Migration complete</h2>' +
-      '<p class="lead" style="max-width:520px;margin-inline:auto">Your database, users, and storage are now in your own Supabase project. A few quick steps finish the move — you control the final switch.</p>' +
-      note("ok", "Copied <b>" + num(doneSource.tables) + "</b> tables · <b>" + num(doneSource.users) + "</b> users · <b>" + num(doneSource.objects) + "</b> storage files. Temporary helper details and target credentials have been cleared from this browser.") +
+      '<h2 style="margin-top:8px">' + (needsReview ? 'Migration finished with items to review' : 'Migration complete') + '</h2>' +
+      '<p class="lead" style="max-width:520px;margin-inline:auto">Check your transfer results and test the new project before you switch.</p>' +
+      (report ? reportSummary(report) + reportNotes(report) + '<button class="btn btn-glass" id="downloadMigrationReport">Download report</button>' : '') +
+      note("ok", "Temporary helper details and target credentials have been cleared from this browser.") +
       '<h3 style="margin:24px 0 12px;font-size:15px;text-align:left">Clean up the temporary access</h3>' +
         cleanup.map(function (c, i) { return checkItem("cln" + i, c[0], c[1]); }).join("") +
       '<h3 style="margin:24px 0 12px;font-size:15px;text-align:left">Finish the switch</h3>' +
         next.map(function (c, i) { return checkItem("nxt" + i, c[0], c[1]); }).join("") +
       '<div class="mig-actions"><a class="btn btn-ghost" href="/migration/">Done</a><span class="spacer"></span><a class="btn btn-primary" href="/app/">Build a native app →</a></div></div>';
     root.innerHTML = head() + progress(4) + body;
+    var download = document.getElementById("downloadMigrationReport");
+    if (download) download.onclick = function () { downloadReport(report); };
     root.querySelectorAll(".mig-check-item input").forEach(function (b) {
       var key = "nz_mig_done_" + doneData.projectId + "_" + b.id;
       b.checked = localStorage.getItem(key) === "1";
@@ -497,7 +614,10 @@
   function render(err) {
     root.dataset.rendered = "";
     if (draft.step === 0) return renderConnect(err);
-    if (draft.step === 1) return renderTarget(err);
+    if (draft.step === 1) {
+      if (!draft.projectId && access && access.access === "none") return renderAccess(err);
+      return renderTarget(err);
+    }
     if (draft.step === 2) return renderReview(err);
     if (draft.step === 3) { if (!runState) { draft.step = 2; return renderReview(); } return renderRun(); }
     if (draft.step === 4) return renderDone();
@@ -505,14 +625,13 @@
   }
 
   function launchAuthenticatedApp() {
-    var pending = sessionStorage.getItem(K.pending); sessionStorage.removeItem(K.pending);
-    if (pending && pending.indexOf("checkout:") === 0) { checkout(pending.split(":")[1]); return; }
+    sessionStorage.removeItem(K.pending);
     if (root.dataset.view === "project") return initProject();
     var cs = new URLSearchParams(location.search).get("checkout");
-    if (cs === "success" && draft.step < 2) draft.step = 2;
     if (draft.step === 3 && !runState) draft.step = 2; // don't resume a run without in-memory creds
-    if (draft.step === 2) loadAccess();
-    render(cs === "success" ? null : cs === "cancelled" ? "Checkout cancelled — your progress is saved." : null);
+    if (cs && draft.step === 2 && !draft.targetUrl) draft.step = 1;
+    var pendingPayment = cs === "success" && access.access === "none";
+    render(pendingPayment ? "Waiting for Stripe to confirm your access. Check again in a moment." : cs === "cancelled" ? "Checkout cancelled. Your progress is saved." : null);
   }
 
   handleAuth().then(function () {

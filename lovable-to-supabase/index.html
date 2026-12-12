@@ -83,7 +83,7 @@
         "operatingSystem": "Web browser",
         "url": "https://nativize.dev/migration/",
         "description": "A tool that migrates a Lovable Cloud app to your own Supabase project — database, auth users with password hashes, and storage — in five guided steps.",
-        "offers": { "@type": "Offer", "description": "Paid migration access is included with Nativize Max, or available as a one-time single migration purchase.", "url": "https://nativize.dev/pricing/" },
+        "offers": { "@type": "Offer", "description": "Migration is included with Nativize Max. See pricing for single-migration availability.", "url": "https://nativize.dev/pricing/" },
         "publisher": { "@type": "Organization", "name": "Nativize", "url": "https://nativize.dev/" }
       },
       {
@@ -95,7 +95,7 @@
           { "@type": "Question", "name": "Do you store my Supabase keys?", "acceptedAnswer": { "@type": "Answer", "text": "No. Your connection string and secret key stay in your browser and are sent directly to your own projects for the transfer. Nativize never stores or logs them." } },
           { "@type": "Question", "name": "What gets migrated from Lovable Cloud to Supabase?", "acceptedAnswer": { "@type": "Answer", "text": "Your public database schema and rows, row-level-security policies, auth users with password hashes, and storage buckets and files. Edge function code and auth-provider settings are covered by a post-migration checklist." } },
           { "@type": "Question", "name": "Is migrating off Lovable Cloud reversible?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. The migration is read-only on your Lovable project and only inserts into your new Supabase project, so your original data is untouched. Run both side by side until you are ready to switch." } },
-          { "@type": "Question", "name": "How much does Lovable to Supabase migration cost?", "acceptedAnswer": { "@type": "Answer", "text": "It is included with Nativize Max. If you are not on Max, you can buy a single one-time migration instead." } }
+          { "@type": "Question", "name": "How much does Lovable to Supabase migration cost?", "acceptedAnswer": { "@type": "Answer", "text": "It is included with Nativize Max. See pricing for single-migration availability." } }
         ]
       }
     ]
@@ -111,7 +111,7 @@
       <nav aria-label="Breadcrumb" style="color:var(--muted);font-size:13px;margin-bottom:16px"><a href="/" style="color:var(--muted)">Nativize</a> › Lovable to Supabase Migration</nav>
       <span class="eyebrow" style="color:#a78bfa">Lovable Cloud → Supabase</span>
       <h1 style="font-size:clamp(30px,5vw,50px);line-height:1.06;letter-spacing:-.03em;margin:8px 0 18px">How to migrate Lovable Cloud to Supabase</h1>
-      <p style="color:var(--muted);font-size:18px;line-height:1.6;margin:0 0 22px">Ready to own your backend? <strong style="color:var(--text)">Nativize migrates your Lovable Cloud app to your own Supabase project</strong> — the database, your auth users with their passwords intact, and every storage file — in five guided steps. No CSV exports, no table-by-table copying, no password resets, and no handing your private keys to a random tool.</p>
+      <p style="color:var(--muted);font-size:18px;line-height:1.6;margin:0 0 22px"><strong style="color:var(--text)">Nativize migrates your Lovable Cloud app to your own Supabase project</strong> in five guided steps. Copy your database, auth accounts with password hashes, and storage. The report lists any files that need a retry before you switch.</p>
       <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:10px">
         <a class="btn btn-primary btn-lg" href="/migration/new/">Start your migration <span class="arr">→</span></a>
         <a class="btn btn-glass btn-lg" href="/migration/">See how it works</a>
