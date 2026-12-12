@@ -6,9 +6,11 @@ const vm = require("node:vm");
 
 const wizard = fs.readFileSync(path.join(__dirname, "../website/migration.js"), "utf8");
 
-function browser({ draft, access, step }) {
-  const data = new Map([["nz_web_supabase_access", "session"], ["nz_migration_draft_v2", JSON.stringify(draft)]]);
+function browser({ draft, access, step, saved }) {
+  const data = saved || new Map([["nz_migration_draft_v2", JSON.stringify(draft)]]);
   const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
+  const local = new Map([["nz_web_supabase_access", "session"]]);
+  const localStorage = { getItem: key => local.get(key), setItem: (key, value) => local.set(key, value), removeItem: key => local.delete(key) };
   const nodes = new Map();
   function getElementById(id) {
     if (!nodes.has(id)) nodes.set(id, { dataset: {}, querySelector: () => null, querySelectorAll: () => [] });
@@ -24,7 +26,7 @@ function browser({ draft, access, step }) {
       updateMigrationStatus: async (_token, id, status) => { history.push([id, status]); return { status }; },
       runMigrationStep: async (_token, payload) => step(payload),
     }, NativizeMigrationHelper: {} },
-    document: { getElementById }, localStorage: storage, sessionStorage: storage,
+    document: { getElementById }, localStorage, sessionStorage: storage,
     location: new URL("https://nativize.dev/migration/new/"), URL, URLSearchParams,
     setTimeout, Intl,
   });
@@ -33,6 +35,15 @@ function browser({ draft, access, step }) {
 }
 
 const settled = () => new Promise(resolve => setImmediate(resolve));
+
+function enterDestination(app, target) {
+  const connection = app.getElementById("tgConn");
+  connection.value = "postgresql://postgres:fixture@db." + target + ".supabase.co:5432/postgres";
+  connection.parentNode = { querySelector: () => ({ innerHTML: "" }) };
+  connection.oninput();
+  const key = app.getElementById("tgKey");
+  if (key.oninput) { key.value = "fixture-target-key"; key.oninput(); }
+}
 
 test("customers can reach the paywall before the paid Supabase test", async () => {
   const app = browser({ draft: { step: 1, source: { tables: 1 } }, access: { access: "none" } });
@@ -63,13 +74,7 @@ test("an existing single-credit project can retry just a missing file and clears
     }
   } });
   await settled();
-  const connection = app.getElementById("tgConn");
-  connection.value = "postgresql://postgres:fixture@db." + target + ".supabase.co:5432/postgres";
-  connection.parentNode = { querySelector: () => ({ innerHTML: "" }) };
-  connection.oninput();
-  const key = app.getElementById("tgKey");
-  key.value = "fixture-target-key";
-  key.oninput();
+  enterDestination(app, target);
   app.getElementById("tgNext").onclick();
   await settled();
   assert.match(app.root.innerHTML, /Continue migration/);
@@ -84,4 +89,52 @@ test("an existing single-credit project can retry just a missing file and clears
   assert.match(app.root.innerHTML, /2 \/ 2/);
   assert.doesNotMatch(app.root.innerHTML, /missing\.pdf|fixture-helper-key|fixture-target-key/);
   assert.equal(app.data.has("nz_migration_draft_v2"), false);
+});
+
+test("pause saves the confirmed cursor and a reload resumes without persisting the destination credentials", async () => {
+  const target = "abcdefghijklmnopqrst";
+  const draft = { step: 1, projectId: "paid-project", accessKey: "fixture-helper-key", helperUrl: "https://source.example/", targetEmpty: true, source: { tables: 1, objects: 1 } };
+  let finishBatch;
+  const first = browser({ draft, access: { access: "none" }, step(payload) {
+    if (payload.phase === "schema") return { tableNames: ["profiles"], applied: 1 };
+    assert.equal(payload.phase, "data");
+    return new Promise(resolve => { finishBatch = resolve; });
+  } });
+  await settled();
+  enterDestination(first, target);
+  first.getElementById("tgNext").onclick();
+  await settled();
+  first.getElementById("rvStart").onclick();
+  await settled();
+  first.getElementById("runPause").onclick();
+  finishBatch({ done: false, cursor: { i: 0, offset: 25 }, inserted: 25, table: "profiles" });
+  await settled();
+  assert.match(first.getElementById("runPanel").innerHTML, /Resume migration/);
+  const stored = first.data.get("nz_migration_draft_v2");
+  assert.equal(JSON.parse(stored).checkpoint.cursors.data.offset, 25);
+  assert.doesNotMatch(stored, /postgresql:|fixture-target-key/);
+
+  const phases = [];
+  const second = browser({ saved: first.data, access: { access: "none" }, step(payload) {
+    phases.push(payload.phase);
+    assert.equal(payload.projectId, draft.projectId);
+    if (payload.phase === "test") return { ok: true, targetEmpty: false };
+    if (payload.phase === "data") { assert.equal(payload.cursor.offset, 25); return { done: true, inserted: 5 }; }
+    if (payload.phase === "storage") return { done: true, total: 1, uploaded: 1 };
+    return { done: true };
+  } });
+  await settled();
+  assert.match(second.root.innerHTML, /Reconnect to resume/);
+  enterDestination(second, "zyxwvutsrqponmlkjihg");
+  second.getElementById("tgTest").onclick();
+  assert.match(second.root.innerHTML, /original destination/);
+  assert.deepEqual(phases, []);
+  enterDestination(second, target);
+  second.getElementById("tgTest").onclick();
+  await settled();
+  second.getElementById("runRetry").onclick();
+  await settled();
+  assert.deepEqual(phases, ["test", "data", "auth", "storage", "finalize"]);
+  assert.match(second.root.innerHTML, /<b>30<\/b><span>rows processed/);
+  assert.equal(second.data.has("nz_migration_draft_v2"), false);
 });

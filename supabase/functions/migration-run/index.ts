@@ -29,6 +29,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 const IDENT_RE = /^[A-Za-z0-9_]{1,63}$/;
 const DATA_BATCH = 2_000;
 const AUTH_BATCH = 1_000;
+const AUTH_INSERT_BATCH = 100;
 const MIGRATION_RATE_LIMIT_HITS = 5_000;
 const STORAGE_BATCH = 4;      // objects per call (each fetched + uploaded)
 const STORAGE_CHUNK_BYTES = 1_000_000;
@@ -285,7 +286,7 @@ async function phaseData(helperUrl: string, helperKey: string, conn: string, tab
     const advanced = rows.length < batch.limit;
     return {
       ok: true,
-      done: false,
+      done: advanced && i + 1 === tables.length,
       cursor: advanced ? { i: i + 1, offset: 0 } : { i, offset: offset + rows.length },
       table: name,
       inserted,
@@ -302,9 +303,18 @@ async function phaseAuth(helperUrl: string, helperKey: string, conn: string, cur
   const sql = postgres(conn, { prepare: false, max: 1, idle_timeout: 5, connect_timeout: 10 });
   let inserted = 0; const warnings: string[] = [];
   try {
-    for (const r of rows) {
-      try { await sql`insert into ${sql("auth")}.${sql("users")} ${sql([r])} on conflict (id) do nothing`; inserted++; }
-      catch (e) { warnings.push("user " + redact((e as Error).message)); }
+    for (let start = 0; start < rows.length; start += AUTH_INSERT_BATCH) {
+      const group = rows.slice(start, start + AUTH_INSERT_BATCH);
+      try {
+        await sql`insert into ${sql("auth")}.${sql("users")} ${sql(group)} on conflict (id) do nothing`;
+        inserted += group.length;
+      } catch {
+        // Keep per-user handling for batches containing a rejected account.
+        for (const row of group) {
+          try { await sql`insert into ${sql("auth")}.${sql("users")} ${sql([row])} on conflict (id) do nothing`; inserted++; }
+          catch (error) { warnings.push("user " + redact((error as Error).message)); }
+        }
+      }
     }
     if (warnings.length) throw new Error("Could not copy auth users: " + warnings[0]);
     return { ok: true, done: rows.length < batch.limit, cursor: { offset: offset + rows.length }, inserted, warnings: warnings.slice(0, 10) };
@@ -434,17 +444,14 @@ Deno.serve(async (req) => {
     const projectId = String(body.projectId || "");
     await checkRateLimit(admin, UUID_RE.test(projectId) ? `migrun:${userId}:${projectId}` : `migrun:${userId}`);
 
-    // Entitlement: Max subscription or at least one unused single-migration credit.
-    const { data: maxEnt } = await admin
-      .from("billing_entitlements").select("status").eq("user_id", userId).eq("plan_id", "max").maybeSingle();
-    const isMax = !!maxEnt && ["active", "trialing"].includes(String(maxEnt.status || "").toLowerCase());
-    const { count: creditCount } = await admin
-      .from("migration_credits").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("status", "unused");
-    const hasAccess = isMax || (creditCount || 0) > 0;
-
     let targetRef: string | null = null;
     if (phase === "test" && !projectId) {
       // Connection tests run before a project/credit is created — gate on entitlement only.
+      const [max, credits] = await Promise.all([
+        admin.from("billing_entitlements").select("status").eq("user_id", userId).eq("plan_id", "max").maybeSingle(),
+        admin.from("migration_credits").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("status", "unused"),
+      ]);
+      const hasAccess = ["active", "trialing"].includes(String(max.data?.status || "").toLowerCase()) || (credits.count || 0) > 0;
       if (!hasAccess) return json({ error: "Migration access required (Max or a single-migration credit)." }, 402);
     } else {
       // Every write phase requires an owned project. Creating it already

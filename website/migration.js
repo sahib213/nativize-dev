@@ -29,20 +29,47 @@
   if (accessToken) persistentSet(SESSION.access, accessToken);
   if (refreshToken) persistentSet(SESSION.refresh, refreshToken);
 
-  // Non-secret wizard draft is persisted so a refresh keeps your place.
-  // accessKey starts empty — the user generates their unique key on the spot.
+  // The draft (including the temporary source helper) is scoped to this tab.
   var draft = load(K.draft, null) || { step: 0, accessKey: "", helperUrl: "", targetUrl: "", source: { tables: 0, users: 0, buckets: 0, objects: 0 }, targetEmpty: null, projectId: "" };
-  // Secrets are kept in memory ONLY (never persisted).
+  // Destination credentials stay in memory and are re-entered after a reload.
   var creds = { targetConn: "", targetKey: "" };
   var completedMigration = null;
   var access = null;         // { access:'max'|'credit'|'none', credits_available }
   var runState = null;       // live run progress
   var checkoutPending = false;
   var singleOffer = null;
+  var pauseAtCheckpoint = {};
 
   function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function load(key, fb) { try { return JSON.parse(sessionStorage.getItem(key)) || fb; } catch (_e) { return fb; } }
   function save() { try { sessionStorage.setItem(K.draft, JSON.stringify(draft)); } catch (_e) {} }
+  function saveCheckpoint() {
+    draft.checkpoint = {
+      phases: runState.phases.map(function (phase) { return phase.status === "done"; }),
+      tableNames: runState.tableNames,
+      cursors: runState.cursors,
+      totals: runState.totals,
+      storageExpected: runState.storageExpected,
+      failedFiles: runState.failedFiles.map(function (file) { return { bucket_id: file.bucket_id, name: file.name, reason: "Storage transfer needs review." }; }),
+      hasNotes: runState.warnings.length > 0,
+      pct: runState.pct
+    };
+    save();
+  }
+  function restoreCheckpoint(checkpoint) {
+    var state = freshRunState();
+    state.phases.forEach(function (phase, i) {
+      if (checkpoint.phases[i]) { phase.status = "done"; phase.detail = "Completed before reconnecting"; }
+    });
+    state.tableNames = checkpoint.tableNames;
+    state.cursors = checkpoint.cursors;
+    state.totals = checkpoint.totals;
+    state.storageExpected = checkpoint.storageExpected;
+    state.failedFiles = checkpoint.failedFiles;
+    state.warnings = checkpoint.hasNotes ? ["Earlier steps reported items to review. Check the destination before switching."] : [];
+    state.pct = checkpoint.pct;
+    return state;
+  }
   function forgetCompletedMigrationInfo() {
     completedMigration = { projectId: draft.projectId, source: draft.source, report: runState };
     creds = { targetConn: "", targetKey: "" };
@@ -191,25 +218,26 @@
 
   function renderTarget(err) {
     var derived = deriveTarget(creds.targetConn);
+    var resume = !!draft.checkpoint;
     var keyField = needsStorageKey()
       ? '<div class="mig-field"><label>Secret key <span class="hint">Settings → API Keys → secret key · only used to copy your ' + num(draft.source.objects) + ' storage file' + (draft.source.objects === 1 ? "" : "s") + '</span></label>' +
           '<input type="password" id="tgKey" placeholder="sb_secret_… or service_role key" value="' + esc(creds.targetKey) + '"></div>'
       : "";
     var body = '<div class="mig-sheet">' +
-      '<div class="eyebrow-sm">Step 2 of 5</div><h2>Connect your target Supabase</h2>' +
-      '<p class="lead">Create a brand-new, empty Supabase project, click <b>Connect</b> at the top of its dashboard, and paste the connection string. We read the project details from it automatically.</p>' +
+      '<div class="eyebrow-sm">' + (resume ? 'Saved migration' : 'Step 2 of 5') + '</div><h2>' + (resume ? 'Reconnect to resume' : 'Connect your target Supabase') + '</h2>' +
+      '<p class="lead">' + (resume ? 'Re-enter credentials for the same Supabase project to continue from your saved progress.' : 'Create a brand-new, empty Supabase project, click <b>Connect</b> at the top of its dashboard, and paste the connection string. We read the project details from it automatically.') + '</p>' +
       connCard("supabase", "Supabase", draft.targetEmpty === true ? "Connected · empty and ready" : derived ? "Project " + esc(derived.ref) + " · test to continue" : "Paste your connection string", draft.targetEmpty === true) +
       (err ? note("err", esc(err)) : "") +
       '<div class="mig-field"><label>Database connection string <span class="hint">Supabase → Connect → Direct connection (or Session pooler)</span></label>' +
         '<textarea id="tgConn" placeholder="postgresql://postgres:[YOUR-PASSWORD]@db.YOUR-REF.supabase.co:5432/postgres">' + esc(creds.targetConn) + '</textarea>' +
         (derived ? '<div class="mig-note ok" style="margin:8px 0 0">✓ Project detected: <b>' + esc(derived.ref) + '</b></div>' : '') + '</div>' +
       keyField +
-      '<label class="mig-check"><input type="checkbox" id="tgBlank"' + (draft.targetEmpty !== null ? " checked" : "") + '><span>I confirm this is a <b>fresh / empty</b> Supabase project.</span></label>' +
+      (resume ? '' : '<label class="mig-check"><input type="checkbox" id="tgBlank"' + (draft.targetEmpty !== null ? " checked" : "") + '><span>I confirm this is a <b>fresh / empty</b> Supabase project.</span></label>') +
       (draft.targetEmpty === false ? note("warn", "⚠ The target already has tables in <code class=\"inline\">public</code>. You can continue — existing rows aren’t overwritten (insert-if-absent).") : "") +
       safePanel() +
-      '<div class="mig-actions"><button class="btn btn-ghost" id="tgBack">← Back</button><span class="spacer"></span>' +
+      (resume ? '<div class="mig-actions"><button class="btn btn-primary" id="tgTest">Reconnect</button></div></div>' : '<div class="mig-actions"><button class="btn btn-ghost" id="tgBack">← Back</button><span class="spacer"></span>' +
         '<button class="btn btn-glass" id="tgTest">Test connection</button>' +
-        '<button class="btn btn-primary" id="tgNext" ' + (draft.targetEmpty === null ? "disabled" : "") + '>Continue</button></div></div>';
+        '<button class="btn btn-primary" id="tgNext" ' + (draft.targetEmpty === null ? "disabled" : "") + '>Continue</button></div></div>');
     root.innerHTML = head() + progress(1) + body;
     var connEl = document.getElementById("tgConn");
     connEl.oninput = function () {
@@ -220,9 +248,11 @@
       else if (hint) hint.remove();
     };
     var keyEl = document.getElementById("tgKey"); if (keyEl) keyEl.oninput = function () { creds.targetKey = this.value.trim(); };
-    document.getElementById("tgBack").onclick = function () { draft.step = 0; save(); render(); };
     document.getElementById("tgTest").onclick = testTarget;
-    document.getElementById("tgNext").onclick = function () { if (draft.targetEmpty !== null) { draft.step = 2; save(); loadAccess(); render(); } };
+    if (!resume) {
+      document.getElementById("tgBack").onclick = function () { draft.step = 0; save(); render(); };
+      document.getElementById("tgNext").onclick = function () { if (draft.targetEmpty !== null) { draft.step = 2; save(); render(); } };
+    }
   }
   function testTarget() {
     if (!accessToken) { signIn("target"); return; }
@@ -233,12 +263,20 @@
     var derived = deriveTarget(conn);
     if (!derived) { renderTarget("Couldn\'t read your project ref from that string. Copy the full connection string from Supabase → Connect."); return; }
     if (needsStorageKey() && !(keyEl && keyEl.value.trim())) { renderTarget("Add your secret key so we can copy your storage files, or it will be skipped."); return; }
-    if (!document.getElementById("tgBlank").checked) { renderTarget("Please confirm the target project is fresh / empty."); return; }
+    if (draft.checkpoint && derived.url !== draft.targetUrl) { renderTarget("Use the original destination Supabase project to resume."); return; }
+    if (!draft.checkpoint && !document.getElementById("tgBlank").checked) { renderTarget("Please confirm the target project is fresh / empty."); return; }
     creds.targetConn = conn; if (keyEl) creds.targetKey = keyEl.value.trim(); draft.targetUrl = derived.url; save();
     btn.disabled = true; btn.textContent = "Testing…";
     api("runMigrationStep", [{ phase: "test", projectId: draft.projectId, helperUrl: draft.helperUrl, helperKey: draft.accessKey, targetConn: conn, targetUrl: derived.url }])
       .then(function (r) {
         if (!r.ok) throw new Error(r.error || "Target test failed.");
+        if (draft.checkpoint) {
+          runState = restoreCheckpoint(draft.checkpoint);
+          runState.paused = true;
+          draft.step = 3;
+          save(); renderRun();
+          return;
+        }
         draft.source = r.source || draft.source;
         draft.targetEmpty = !!r.targetEmpty;
         save(); render();
@@ -344,14 +382,16 @@
     };
   }
   function startMigration() {
-    if (!creds.targetConn || (needsStorageKey() && !creds.targetKey)) { draft.step = 1; save(); renderTarget("Re-enter your target connection string" + (needsStorageKey() ? " and secret key" : "") + " to start (not saved, for security)."); return; }
+    var destination = deriveTarget(creds.targetConn);
+    if (!destination || (needsStorageKey() && !creds.targetKey)) { draft.step = 1; save(); renderTarget("Re-enter your target connection string" + (needsStorageKey() ? " and secret key" : "") + " to start (not saved, for security)."); return; }
     var btn = document.getElementById("rvStart"); if (btn) { btn.disabled = true; btn.textContent = "Preparing…"; }
-    (draft.projectId ? Promise.resolve({ id: draft.projectId }) : api("createMigrationProject", [{ name: "Lovable → Supabase", source: "lovable", target: "supabase", targetProjectRef: deriveTarget(creds.targetConn).ref }]))
+    (draft.projectId ? Promise.resolve({ id: draft.projectId }) : api("createMigrationProject", [{ name: "Lovable → Supabase", source: "lovable", target: "supabase", targetProjectRef: destination.ref }]))
       .then(function (created) {
         var id = Array.isArray(created) ? (created[0] && created[0].id) : created.id;
         if (!id) throw new Error("Could not create the migration project.");
-        draft.projectId = id; draft.step = 3; save();
+        draft.projectId = id; draft.step = 3; draft.targetUrl = destination.url;
         runState = freshRunState();
+        saveCheckpoint();
         render();
         api("updateMigrationStatus", [id, "run"]).catch(function () {}).then(runEngine);
       })
@@ -364,17 +404,26 @@
   function step4Payload(extra) {
     return Object.assign({ projectId: draft.projectId, helperUrl: draft.helperUrl, helperKey: draft.accessKey, targetConn: creds.targetConn, targetKey: creds.targetKey, targetUrl: draft.targetUrl }, extra || {});
   }
-  function setPhase(i, status, detail) { runState.phases[i].status = status; if (detail != null) runState.phases[i].detail = detail; runState.pct = Math.round(((i + (status === "done" ? 1 : 0.5)) / RUN_PHASES.length) * 100); renderRun(); }
+  function setPhase(i, status, detail) {
+    runState.phases[i].status = status;
+    if (detail != null) runState.phases[i].detail = detail;
+    runState.pct = Math.round(((i + (status === "done" ? 1 : 0.5)) / RUN_PHASES.length) * 100);
+    if (status === "done") saveCheckpoint();
+    renderRun();
+  }
   function addWarns(w) { if (w && w.length) runState.warnings = runState.warnings.concat(w).slice(0, 200); }
 
   function runEngine() {
     if (runState.running) return;
     runState.running = true;
+    runState.paused = false;
+    runState.pauseRequested = false;
     runState.error = null;
     runState.cursors = runState.cursors || { data: { i: 0, offset: 0 }, auth: { offset: 0 }, storage: { i: 0 } };
     runState.totals = runState.totals || { data: 0, auth: 0, storage: 0 };
     function fail(i, msg) { runState.phases[Math.min(i, RUN_PHASES.length - 1)].status = "err"; runState.error = msg; renderRun(); }
     function done(i) { return runState.phases[i] && runState.phases[i].status === "done"; }
+    function checkPause() { if (runState.pauseRequested) throw pauseAtCheckpoint; }
 
     function doSchema() {
       if (done(0)) return Promise.resolve();
@@ -386,46 +435,52 @@
       });
     }
     function doData() {
+      checkPause();
       if (done(1)) return Promise.resolve();
       setPhase(1, "active", "Copying rows…");
       var tableNames = runState.tableNames || [];
       var cursor = runState.cursors.data || { i: 0, offset: 0 };
       var total = runState.totals.data || 0;
       function loop() {
+        checkPause();
         return api("runMigrationStep", [step4Payload({ phase: "data", tables: tableNames, cursor: cursor })]).then(function (r) {
           if (r.error) throw new Error(r.error);
           addWarns(r.warnings); total += (r.inserted || 0); runState.totals.data = total;
           if (r.cursor) { cursor = r.cursor; runState.cursors.data = cursor; }
           if (r.done) { setPhase(1, "done", num(total) + " rows copied"); return; }
-          runState.phases[1].detail = "Copying rows… " + num(total) + " so far" + (r.table ? " (" + esc(r.table) + ")" : ""); renderRun();
+          runState.phases[1].detail = "Copying rows… " + num(total) + " so far" + (r.table ? " (" + r.table + ")" : ""); saveCheckpoint(); renderRun();
           return loop();
         });
       }
       return tableNames.length ? loop() : (setPhase(1, "done", "No tables"), Promise.resolve());
     }
     function doAuth() {
+      checkPause();
       if (done(2)) return Promise.resolve();
       setPhase(2, "active", "Copying user accounts…");
       var cursor = runState.cursors.auth || { offset: 0 };
       var total = runState.totals.auth || 0;
       function loop() {
+        checkPause();
         return api("runMigrationStep", [step4Payload({ phase: "auth", cursor: cursor })]).then(function (r) {
           if (r.error) throw new Error(r.error);
           addWarns(r.warnings); total += (r.inserted || 0); runState.totals.auth = total;
           if (r.cursor) { cursor = r.cursor; runState.cursors.auth = cursor; }
           if (r.done) { setPhase(2, "done", num(total) + " users copied (passwords intact)"); return; }
-          runState.phases[2].detail = num(total) + " users so far…"; renderRun();
+          runState.phases[2].detail = num(total) + " users so far…"; saveCheckpoint(); renderRun();
           return loop();
         });
       }
       return loop();
     }
     function doStorage() {
+      checkPause();
       if (done(3)) return Promise.resolve();
       setPhase(3, "active", "Copying storage files…");
       var cursor = runState.cursors.storage || { i: 0 };
       var uploaded = runState.totals.storage || 0;
       function loop() {
+        checkPause();
         return api("runMigrationStep", [step4Payload({ phase: "storage", cursor: cursor, reportStorage: true })]).then(function (r) {
           if (r.error) throw new Error(r.error);
           addWarns(r.warnings); uploaded += (r.uploaded || 0); runState.totals.storage = uploaded;
@@ -436,13 +491,14 @@
           runState.storageExpected = r.total || 0;
           if (r.cursor) { cursor = r.cursor; runState.cursors.storage = cursor; }
           if (r.done) { setPhase(3, "done", num(uploaded) + " files copied"); return; }
-          runState.phases[3].detail = "Checked " + num(r.processed || 0) + " of " + num(r.total || 0) + " files…"; renderRun();
+          runState.phases[3].detail = "Checked " + num(r.processed || 0) + " of " + num(r.total || 0) + " files…"; saveCheckpoint(); renderRun();
           return loop();
         });
       }
       return loop();
     }
     function doFinalize() {
+      checkPause();
       if (done(4)) return Promise.resolve();
       setPhase(4, "active", "Applying keys, indexes and policies…");
       return api("runMigrationStep", [step4Payload({ phase: "finalize" })]).then(function (r) {
@@ -453,6 +509,7 @@
 
     doSchema().then(doData).then(doAuth).then(doStorage).then(doFinalize)
       .then(function () {
+        checkPause();
         runState.running = false;
         runState.pct = 100; renderRun();
       })
@@ -460,24 +517,35 @@
         if (runState.failedFiles.length) return renderStorageReview();
         return finishMigration();
       })
-      .catch(function (e) { runState.running = false; fail(runState.phase, e.message); });
+      .catch(function (e) {
+        runState.running = false;
+        runState.pauseRequested = false;
+        if (e !== pauseAtCheckpoint) return fail(runState.phase, e.message);
+        runState.paused = true;
+        renderRun();
+      });
   }
 
   function renderRun() {
     if (root.dataset.rendered !== "run") { root.innerHTML = head("Sit back — this runs automatically and resumes safely if a step retries.") + progress(3) + '<div class="mig-sheet" id="runPanel"></div>'; root.dataset.rendered = "run"; }
     var active = -1; runState.phases.forEach(function (p, i) { if (p.status === "active" || p.status === "err") active = i; });
     runState.phase = active < 0 ? runState.phases.length : active;
-    var done = runState.pct >= 100;
     var panel = document.getElementById("runPanel");
-    panel.innerHTML = '<div class="mig-run-head"><div class="mig-run-pct">' + runState.pct + '%</div><div class="mig-run-sub">' + (done ? "Wrapping up…" : runState.error ? "Paused" : "Migrating your app — keep this tab open") + '</div></div>' +
+    var status = runState.paused || runState.error ? "Paused" : runState.pauseRequested ? "Pausing after the current batch…" : runState.pct >= 100 ? "Wrapping up…" : "Keep this tab open while migrating";
+    var controls = runState.running && runState.pct < 100 ? '<button class="btn btn-glass" id="runPause"' + (runState.pauseRequested ? ' disabled' : '') + '>Pause after this batch</button>' :
+      runState.error || runState.paused ? '<button class="btn btn-primary" id="runRetry">' + (runState.error ? 'Retry this step' : 'Resume migration') + '</button>' : '';
+    panel.innerHTML = '<div class="mig-run-head"><div class="mig-run-pct">' + runState.pct + '%</div><div class="mig-run-sub" role="status">' + status + '</div></div>' +
       '<div class="mig-bar"><i style="width:' + runState.pct + '%"></i></div>' +
       runState.phases.map(function (p) {
         var ic = p.status === "done" ? "✓" : p.status === "err" ? "!" : p.status === "active" ? "" : "";
         return '<div class="mig-phase ' + p.status + '"><div class="ic">' + ic + '</div><div class="txt"><b>' + esc(p.label) + '</b><span>' + esc(p.detail || p.hint) + '</span></div></div>';
       }).join("") +
       (runState.warnings.length ? '<details class="mig-warns"><summary>' + num(runState.warnings.length) + ' notes / items to review</summary><ul>' + runState.warnings.slice(0, 60).map(function (w) { return "<li>" + esc(w) + "</li>"; }).join("") + "</ul></details>" : "") +
-      (runState.error ? note("err", "<b>Paused:</b> " + esc(runState.error)) + '<div class="mig-actions"><button class="btn btn-primary" id="runRetry">Retry this step</button></div>' : "");
-    var rr = document.getElementById("runRetry"); if (rr) rr.onclick = function () { runState.error = null; renderRun(); runEngine(); };
+      (runState.error ? note("err", "<b>Paused:</b> " + esc(runState.error)) : "") +
+      (controls ? '<div class="mig-actions">' + controls + '</div>' : '');
+    var rr = document.getElementById("runRetry"); if (rr) rr.onclick = runEngine;
+    var pause = document.getElementById("runPause");
+    if (pause) pause.onclick = function () { runState.pauseRequested = true; renderRun(); };
   }
 
   function reportSummary(report) {
@@ -512,18 +580,19 @@
   }
 
   async function retryFailedFiles() {
-    var remaining = [];
-    for (var file of runState.failedFiles) {
+    var files = runState.failedFiles.slice();
+    for (var file of files) {
       try {
         var result = await api("runMigrationStep", [step4Payload({ phase: "storage_retry", file: { bucket_id: file.bucket_id, name: file.name } })]);
         if (result.uploaded !== 1) throw new Error("The destination did not confirm the upload.");
         runState.totals.storage++;
+        runState.failedFiles.splice(runState.failedFiles.indexOf(file), 1);
+        saveCheckpoint();
       } catch (err) {
-        remaining.push(Object.assign({}, file, { reason: err.message }));
+        file.reason = err.message;
       }
     }
-    runState.failedFiles = remaining;
-    if (remaining.length) renderStorageReview(num(remaining.length) + " files still need attention.");
+    if (runState.failedFiles.length) renderStorageReview(num(runState.failedFiles.length) + " files still need attention.");
     else return finishMigration();
   }
 
@@ -628,7 +697,8 @@
     sessionStorage.removeItem(K.pending);
     if (root.dataset.view === "project") return initProject();
     var cs = new URLSearchParams(location.search).get("checkout");
-    if (draft.step === 3 && !runState) draft.step = 2; // don't resume a run without in-memory creds
+    if (draft.checkpoint && draft.projectId) draft.step = 1;
+    else if (draft.step === 3) draft.step = 2; // pre-checkpoint drafts restart on the same paid project
     if (cs && draft.step === 2 && !draft.targetUrl) draft.step = 1;
     var pendingPayment = cs === "success" && access.access === "none";
     render(pendingPayment ? "Waiting for Stripe to confirm your access. Check again in a moment." : cs === "cancelled" ? "Checkout cancelled. Your progress is saved." : null);
