@@ -100,34 +100,46 @@
   }
 
   function renderSignIn(err) {
-    root.innerHTML = head("Sign in once to securely load your migration access.") +
-      '<div class="mig-sheet" style="max-width:620px;margin-left:auto;margin-right:auto;text-align:center">' +
-      '<div class="eyebrow-sm">Secure account access</div><h2>Sign in with GitHub to migrate</h2>' +
-      '<p class="lead">Your GitHub sign-in creates your Nativize identity in Supabase. That same account is used to find your Max subscription or paid single-migration credit, and you’ll stay signed in on this device.</p>' +
+    var history = root.dataset.view === "project";
+    root.innerHTML = head() +
+      '<section class="mig-sheet mig-entry"><div class="mig-entry-copy"><h2>' + (history ? "Sign in to see your migrations" : "Sign in with GitHub to migrate") + '</h2>' +
+      '<p class="lead">Use the GitHub account linked to your Nativize plan or migration credit.</p>' +
       (err ? note("err", esc(err)) : "") +
-      '<button class="btn btn-primary" id="migSignin" style="width:100%;justify-content:center;margin-top:8px">Sign in with GitHub</button>' +
-      '<p style="color:var(--muted);font-size:12.5px;margin:16px 0 0">Nativize never uses a different email or browser-only ID to decide migration access.</p></div>';
-    document.getElementById("migSignin").onclick = function () { signIn("migration"); };
+      '<button class="btn btn-primary" id="migSignin">Sign in with GitHub</button></div>' + transferRoute() + '</section>';
+    document.getElementById("migSignin").onclick = function () {
+      var button = this;
+      button.disabled = true;
+      button.textContent = "Opening GitHub…";
+      signIn("migration").catch(function () { renderSignIn("Could not open GitHub. Try signing in again."); });
+    };
   }
 
   /* ---------- shared chrome ---------- */
-  var STEPS = ["Connect", "Supabase", "Review", "Migrate", "Done"];
+  var STEPS = ["Source", "Destination", "Review", "Transfer", "Results"];
   function head(sub) {
-    return '<div class="mig-top"><a class="mig-back" href="/migration/">App migration</a><div class="mig-title">' +
-      '<h1>Lovable → your own Supabase</h1>' +
-      '<p>' + (sub || "A secure, guided transfer you control.") + '</p></div></div>';
+    return '<div class="mig-top"><div class="mig-title"><a class="mig-back" href="/migration/">Nativize Migration</a>' +
+      '<h1>' + (root.dataset.view === "project" ? 'Migration history' : 'Lovable Cloud to Supabase') + '</h1>' +
+      (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div><nav class="mig-top-links" aria-label="Migration navigation">' +
+      (root.dataset.view === "project" ? '<a href="/migration/new/">Migration wizard</a>' : '<a href="/migration/project/">Migration history</a>') +
+      '<a href="/lovable-to-supabase/">Guide</a></nav></div>';
   }
   function progress(active) {
-    return '<div class="mig-stepper">' + STEPS.map(function (s, i) {
+    return '<ol class="mig-stepper" aria-label="Migration steps">' + STEPS.map(function (s, i) {
       var cls = i < active ? "done" : i === active ? "active" : "wait";
-      return '<div class="seg ' + cls + '"><div class="dot">' + (i < active ? "✓" : (i + 1)) + '</div><div class="lbl">' + esc(s) + '</div></div>';
-    }).join("") + "</div>";
+      return '<li class="seg ' + cls + '"' + (i === active ? ' aria-current="step"' : '') + '><span class="dot" aria-hidden="true">' + (i < active ? "✓" : (i + 1)) + '</span><span class="lbl">' + esc(s) + '</span></li>';
+    }).join("") + "</ol>";
   }
-  function note(cls, html) { return '<div class="mig-note ' + cls + '">' + html + "</div>"; }
+  function note(cls, html) { return '<div class="mig-note ' + cls + '"' + (cls === "err" ? ' role="alert"' : '') + '>' + html + "</div>"; }
   var LOGO = {
     supabase: '<img src="/assets/supabase-logo.svg" alt="" />',
     lovable: '<img src="/assets/lovable-logo.svg" alt="" />'
   };
+  function transferRoute() {
+    return '<div class="mig-route" aria-label="Migration route">' +
+      '<div class="mig-route-stop"><span class="mig-route-icon">' + LOGO.lovable + '</span><div><small>Source</small><strong>Lovable Cloud</strong></div></div>' +
+      '<div class="mig-route-line" aria-hidden="true"></div>' +
+      '<div class="mig-route-stop"><span class="mig-route-icon">' + LOGO.supabase + '</span><div><small>Destination</small><strong>Your Supabase project</strong></div></div></div>';
+  }
   function connCard(kind, name, sub, connected) {
     return '<div class="mig-conn' + (connected ? " connected" : "") + '"><div class="tile ' + kind + '">' + (LOGO[kind] || "") + '</div>' +
       '<div class="meta"><b>' + esc(name) + '</b><span>' + esc(sub) + '</span></div>' +
@@ -152,33 +164,33 @@
     var pinged = draft.source && (draft.source.connected || draft.source.tables || draft.source.users || draft.source.buckets);
     // Step 2 content: generate the unique key on the spot, then reveal the code.
     var codeStep = hasKey
-      ? '<p>Open <b>Cloud → Edge Functions → migrate-helper → View code</b>, replace everything, and save.</p>' +
+      ? '<p>In Lovable, open <b>Cloud / Edge Functions / migrate-helper</b>. Replace the code and save.</p>' +
         '<div class="mig-code-actions"><button class="btn btn-glass" data-copy-code>Copy helper code</button><button class="btn btn-ghost" id="mhRegen">New key</button></div>' +
-        '<details class="mig-reveal"><summary>Preview helper code <span class="code-key">key ' + esc(draft.accessKey.slice(0, 12)) + '…</span><span class="chev">›</span></summary><div class="mig-code"><pre>' + esc(code) + '</pre></div></details>'
-      : '<div class="mig-generate"><span>A private key is created in this browser only.</span><button class="btn btn-primary" id="mhGen">Generate helper code</button></div>';
-    var nextAction = pinged
-      ? '<button class="btn btn-primary" id="mhNext">Continue to Supabase</button>'
-      : '<button class="btn btn-primary" id="mhTest"' + (hasKey ? "" : " disabled") + '>Test helper</button>';
+        '<details class="mig-reveal"><summary>Preview helper code <span class="chev" aria-hidden="true">›</span></summary><div class="mig-code"><pre>' + esc(code) + '</pre></div></details>'
+      : '<button class="btn btn-primary" id="mhGen">Generate helper code</button>';
+    var nextAction = '<button class="btn btn-primary" id="mhNext"' + (pinged ? "" : " hidden") + '>Continue to Supabase</button>' +
+      '<button class="btn btn-primary" id="mhTest"' + (pinged ? " hidden" : "") + (hasKey ? "" : " disabled") + '>Test helper</button>';
     var body = '<div class="mig-sheet">' +
-      '<div class="eyebrow-sm">Step 1 of 5</div><h2>Connect your Lovable project</h2>' +
-      '<p class="lead">Add one temporary, read-only helper to your Lovable project. You’ll remove it after the transfer.</p>' +
-      connCard("lovable", "Lovable Cloud", pinged ? num(draft.source.tables) + " tables · " + num(draft.source.users) + " users · " + num(draft.source.objects) + " files" : "Generate the helper below, then test", pinged) +
+      '<h2>Connect your Lovable project</h2>' +
+      '<p class="lead">Add a temporary helper to copy your data. The helper has read-only access.</p>' +
+      connCard("lovable", "Lovable Cloud", pinged ? num(draft.source.tables) + " tables · " + num(draft.source.users) + " users · " + num(draft.source.objects) + " files" : "Read-only source", pinged) +
       (err ? note("err", esc(err)) : "") +
       '<div class="mig-steps">' +
         step("1", "Create the helper", 'Tell Lovable: <code class="inline">Create an empty edge function called migrate-helper</code>.') +
         step("2", "Add your helper code", codeStep) +
         step("3", "Deploy and connect", '<p>Tell Lovable: <code class="inline">Deploy migrate-helper with verify_jwt = false</code> Then copy its function URL.</p>' +
-          '<div class="mig-field" style="margin-bottom:0"><input type="url" id="mhUrl" placeholder="https://YOUR-REF.functions.supabase.co/migrate-helper" value="' + esc(draft.helperUrl) + '"' + (hasKey ? "" : " disabled") + '></div>') +
+          '<div class="mig-field"><label for="mhUrl">Helper URL</label><input type="url" id="mhUrl" placeholder="https://YOUR-REF.functions.supabase.co/migrate-helper" value="' + esc(draft.helperUrl) + '"' + (hasKey ? "" : " disabled") + '></div>') +
       '</div>' +
       safePanel() +
       '<div class="mig-actions"><a class="btn btn-ghost" href="/migration/">Cancel</a><span class="spacer"></span>' + nextAction + '</div></div>';
     root.innerHTML = head() + progress(0) + body;
     var gen = document.getElementById("mhGen"); if (gen) gen.onclick = function () { draft.accessKey = Helper.randomKey(); save(); render(); toast("Your unique helper code is ready"); };
     var regen = document.getElementById("mhRegen"); if (regen) regen.onclick = function () { if (!confirm("Generate a new key? You'll need to paste and redeploy the helper code again.")) return; draft.accessKey = Helper.randomKey(); draft.source = { tables: 0, users: 0, buckets: 0, objects: 0 }; save(); render(); };
-    var cp = document.querySelector("[data-copy-code]"); if (cp) cp.onclick = function () { navigator.clipboard.writeText(code).then(function () { toast("Helper code copied"); }); };
+    var cp = document.querySelector("[data-copy-code]"); if (cp) cp.onclick = function () { navigator.clipboard.writeText(code).then(function () { toast("Helper code copied"); }).catch(function () { root.querySelector(".mig-reveal").open = true; toast("Copy the code from the preview"); }); };
     var urlEl = document.getElementById("mhUrl"); if (urlEl) urlEl.oninput = function () {
       draft.helperUrl = this.value.trim(); draft.source = null; draft.targetEmpty = null; save();
-      var next = document.getElementById("mhNext"); if (next) next.disabled = true;
+      document.getElementById("mhNext").hidden = true;
+      document.getElementById("mhTest").hidden = false;
     };
     var testEl = document.getElementById("mhTest"); if (testEl) testEl.onclick = testLovable;
     var nextEl = document.getElementById("mhNext"); if (nextEl) nextEl.onclick = function () { draft.step = 1; save(); render(); };
@@ -220,16 +232,16 @@
     var derived = deriveTarget(creds.targetConn);
     var resume = !!draft.checkpoint;
     var keyField = needsStorageKey()
-      ? '<div class="mig-field"><label>Secret key <span class="hint">Settings → API Keys → secret key · only used to copy your ' + num(draft.source.objects) + ' storage file' + (draft.source.objects === 1 ? "" : "s") + '</span></label>' +
-          '<input type="password" id="tgKey" placeholder="sb_secret_… or service_role key" value="' + esc(creds.targetKey) + '"></div>'
+      ? '<div class="mig-field"><label for="tgKey">Storage secret key</label><p class="mig-field-help" id="tgKeyHelp">Find it under Supabase Settings / API Keys.</p>' +
+          '<input type="password" id="tgKey" aria-describedby="tgKeyHelp" spellcheck="false" autocomplete="off" placeholder="sb_secret_… or service_role key" value="' + esc(creds.targetKey) + '"></div>'
       : "";
     var body = '<div class="mig-sheet">' +
-      '<div class="eyebrow-sm">' + (resume ? 'Saved migration' : 'Step 2 of 5') + '</div><h2>' + (resume ? 'Reconnect to resume' : 'Connect your target Supabase') + '</h2>' +
+      '<h2>' + (resume ? 'Reconnect to resume' : 'Connect your target Supabase') + '</h2>' +
       '<p class="lead">' + (resume ? 'Re-enter credentials for the same Supabase project to continue from your saved progress.' : 'Create a brand-new, empty Supabase project, click <b>Connect</b> at the top of its dashboard, and paste the connection string. We read the project details from it automatically.') + '</p>' +
       connCard("supabase", "Supabase", draft.targetEmpty === true ? "Connected · empty and ready" : derived ? "Project " + esc(derived.ref) + " · test to continue" : "Paste your connection string", draft.targetEmpty === true) +
       (err ? note("err", esc(err)) : "") +
-      '<div class="mig-field"><label>Database connection string <span class="hint">Supabase → Connect → Direct connection (or Session pooler)</span></label>' +
-        '<textarea id="tgConn" placeholder="postgresql://postgres:[YOUR-PASSWORD]@db.YOUR-REF.supabase.co:5432/postgres">' + esc(creds.targetConn) + '</textarea>' +
+      '<div class="mig-field"><label for="tgConn">Database connection string</label><p class="mig-field-help" id="tgConnHelp">In Supabase, open Connect and choose Direct connection or Session pooler.</p>' +
+        '<textarea id="tgConn" aria-describedby="tgConnHelp" spellcheck="false" autocomplete="off" placeholder="postgresql://postgres:[YOUR-PASSWORD]@db.YOUR-REF.supabase.co:5432/postgres">' + esc(creds.targetConn) + '</textarea>' +
         (derived ? '<div class="mig-note ok" style="margin:8px 0 0">✓ Project detected: <b>' + esc(derived.ref) + '</b></div>' : '') + '</div>' +
       keyField +
       (resume ? '' : '<label class="mig-check"><input type="checkbox" id="tgBlank"' + (draft.targetEmpty !== null ? " checked" : "") + '><span>I confirm this is a <b>fresh / empty</b> Supabase project.</span></label>') +
@@ -310,24 +322,26 @@
     } else if (draft.projectId) {
       gate = note("ok", "This migration already has access. Continuing uses the same project.") + '<button class="btn btn-primary" id="rvStart">Continue migration</button>';
     } else if (access.access === "max") {
-      gate = note("ok", "✓ Included with your <b>Max</b> plan — no credit used.") + '<button class="btn btn-primary" id="rvStart">Start migration →</button>';
+      gate = note("ok", "Included with your <b>Max</b> plan. No credit is used.") + '<button class="btn btn-primary" id="rvStart">Start migration</button>';
     } else if (access.access === "credit") {
-      gate = note("ok", "✓ You have <b>" + num(access.credits_available) + "</b> single-migration credit" + (access.credits_available === 1 ? "" : "s") + ". One will be used when you start.") + '<button class="btn btn-primary" id="rvStart">Use 1 credit &amp; start →</button>';
+      gate = note("ok", "You have <b>" + num(access.credits_available) + "</b> single-migration credit" + (access.credits_available === 1 ? "" : "s") + ". One will be used when you start.") + '<button class="btn btn-primary" id="rvStart">Use 1 credit &amp; start</button>';
     } else {
       gate = paywall();
     }
     var body = '<div class="mig-sheet">' +
-      '<div class="eyebrow-sm">Step 3 of 5</div><h2>Review &amp; start</h2>' +
+      '<h2>Review your transfer</h2>' +
       '<p class="lead">Here’s exactly what will move from Lovable into your Supabase project.</p>' +
       (err ? note("err", esc(err)) : "") + stats +
       (draft.targetEmpty === false ? note("warn", "Target isn’t empty — existing data is kept; only missing rows and tables are added.") : "") +
       note("ok", "Copies your <b>database schema &amp; rows</b>, <b>auth users with password hashes</b>, <b>storage files &amp; buckets</b>, and row-level-security policies. Edge functions and auth-provider settings come with a checklist afterward.") +
-      '<div style="margin-top:22px">' + gate + '</div>' +
+      (draft.projectId ? '' : '<div class="mig-field"><label for="migrationName">Migration name <span class="hint">Optional</span></label><input id="migrationName" maxlength="120" placeholder="Lovable Cloud to Supabase" value="' + esc(draft.name || '') + '"></div>') +
+      '<div class="mig-review-action">' + gate + '</div>' +
       '<div class="mig-actions"><button class="btn btn-ghost" id="rvBack">← Back</button><span class="spacer"></span></div></div>';
     root.innerHTML = head() + progress(2) + body;
     document.getElementById("rvBack").onclick = function () { draft.step = 1; save(); render(); };
     var si = document.getElementById("rvSignin"); if (si) si.onclick = function () { signIn("review"); };
     var st = document.getElementById("rvStart"); if (st) st.onclick = startMigration;
+    var name = document.getElementById("migrationName"); if (name) name.oninput = function () { draft.name = this.value; save(); };
     bindCheckout();
   }
   function stat(v, l) { return '<div class="mig-stat"><b>' + v + "</b><span>" + esc(l) + "</span></div>"; }
@@ -385,7 +399,7 @@
     var destination = deriveTarget(creds.targetConn);
     if (!destination || (needsStorageKey() && !creds.targetKey)) { draft.step = 1; save(); renderTarget("Re-enter your target connection string" + (needsStorageKey() ? " and secret key" : "") + " to start (not saved, for security)."); return; }
     var btn = document.getElementById("rvStart"); if (btn) { btn.disabled = true; btn.textContent = "Preparing…"; }
-    (draft.projectId ? Promise.resolve({ id: draft.projectId }) : api("createMigrationProject", [{ name: "Lovable → Supabase", source: "lovable", target: "supabase", targetProjectRef: destination.ref }]))
+    (draft.projectId ? Promise.resolve({ id: draft.projectId }) : api("createMigrationProject", [{ name: (draft.name || "").trim() || "Lovable Cloud to Supabase", source: "lovable", target: "supabase", targetProjectRef: destination.ref }]))
       .then(function (created) {
         var id = Array.isArray(created) ? (created[0] && created[0].id) : created.id;
         if (!id) throw new Error("Could not create the migration project.");
@@ -535,7 +549,7 @@
     var controls = runState.running && runState.pct < 100 ? '<button class="btn btn-glass" id="runPause"' + (runState.pauseRequested ? ' disabled' : '') + '>Pause after this batch</button>' :
       runState.error || runState.paused ? '<button class="btn btn-primary" id="runRetry">' + (runState.error ? 'Retry this step' : 'Resume migration') + '</button>' : '';
     panel.innerHTML = '<div class="mig-run-head"><div class="mig-run-pct">' + runState.pct + '%</div><div class="mig-run-sub" role="status">' + status + '</div></div>' +
-      '<div class="mig-bar"><i style="width:' + runState.pct + '%"></i></div>' +
+      '<div class="mig-bar" role="progressbar" aria-label="Migration progress" aria-valuenow="' + runState.pct + '" aria-valuemin="0" aria-valuemax="100"><i style="width:' + runState.pct + '%"></i></div>' +
       runState.phases.map(function (p) {
         var ic = p.status === "done" ? "✓" : p.status === "err" ? "!" : p.status === "active" ? "" : "";
         return '<div class="mig-phase ' + p.status + '"><div class="ic">' + ic + '</div><div class="txt"><b>' + esc(p.label) + '</b><span>' + esc(p.detail || p.hint) + '</span></div></div>';
@@ -563,24 +577,50 @@
 
   function renderStorageReview(err) {
     root.innerHTML = head() + progress(3) + '<div class="mig-sheet"><h2>Review files that did not copy</h2>' +
-      '<p class="lead">Retry just these files using the same migration. Keep this tab open while you check the source files or redeploy the helper.</p>' +
-      (err ? note("warn", esc(err)) : "") + reportSummary(runState) + reportNotes(runState) +
-      '<div class="mig-actions"><button class="btn btn-glass" id="finishWithMissingFiles">Finish with remaining files skipped</button>' +
-      '<button class="btn btn-primary" id="retryMissingFiles">Retry failed files</button><button class="btn btn-ghost" id="downloadMigrationReport">Download report</button></div></div>';
+      '<p class="lead">Retry a file or the full list using the same migration.</p>' +
+      (err ? note("warn", esc(err)) : "") + reportSummary(runState) +
+      '<div class="mig-field"><label for="fileSearch">Find a failed file</label><input type="search" id="fileSearch" placeholder="Search by bucket or filename"></div>' +
+      '<div id="fileResults" class="mig-list"></div><p id="fileCount" class="mig-muted" role="status"></p><button class="btn btn-ghost" id="moreFailedFiles" data-file-action hidden>Show more files</button>' +
+      '<div class="mig-actions"><button class="btn btn-ghost" id="finishWithMissingFiles" data-file-action>Finish with files skipped</button>' +
+      '<button class="btn btn-glass" id="downloadMigrationReport" data-file-action>Download report</button><span class="spacer"></span>' +
+      '<button class="btn btn-primary" id="retryMissingFiles" data-file-action>Retry failed files</button></div></div>';
+    var search = document.getElementById("fileSearch");
+    var fileLimit = 50;
+    function showFiles() {
+      var query = String(search.value || "").trim().toLowerCase();
+      var matches = runState.failedFiles.filter(function (file) { return (file.bucket_id + "/" + file.name).toLowerCase().includes(query); });
+      var visible = matches.slice(0, fileLimit);
+      var container = document.getElementById("fileResults");
+      container.innerHTML = visible.map(function (file, i) {
+        return '<div class="mig-list-row"><div><strong>' + esc(file.bucket_id + "/" + file.name) + '</strong><p>' + esc(file.reason) +
+          '</p></div><button class="btn btn-glass" data-file-action data-file-index="' + i + '" aria-label="Retry ' + esc(file.name) + '">Retry file</button></div>';
+      }).join("") || '<p class="mig-empty">No matching files.</p>';
+      document.getElementById("fileCount").textContent = num(visible.length) + " of " + num(matches.length) + " matching files";
+      var more = document.getElementById("moreFailedFiles");
+      more.hidden = visible.length >= matches.length;
+      more.onclick = function () { fileLimit += 50; showFiles(); };
+      container.querySelectorAll("[data-file-index]").forEach(function (button) {
+        button.onclick = function () { beginFileRetry([visible[Number(button.dataset.fileIndex)]], button); };
+      });
+    }
+    search.oninput = function () { fileLimit = 50; showFiles(); };
+    showFiles();
     document.getElementById("downloadMigrationReport").onclick = function () { downloadReport(runState); };
     document.getElementById("finishWithMissingFiles").onclick = function () {
       if (confirm("Finish without these files? This clears the migration credentials. You can still copy the listed files manually.")) finishMigration();
     };
-    document.getElementById("retryMissingFiles").onclick = function () {
-      this.disabled = true;
-      this.textContent = "Retrying files…";
-      document.getElementById("finishWithMissingFiles").disabled = true;
-      retryFailedFiles();
-    };
+    document.getElementById("retryMissingFiles").onclick = function () { beginFileRetry(runState.failedFiles.slice(), this); };
+    function beginFileRetry(files, button) {
+      if (runState.retryingFiles) return;
+      root.querySelectorAll("[data-file-action]").forEach(function (control) { control.disabled = true; });
+      search.disabled = true;
+      button.textContent = "Retrying…";
+      retryFailedFiles(files);
+    }
   }
 
-  async function retryFailedFiles() {
-    var files = runState.failedFiles.slice();
+  async function retryFailedFiles(files) {
+    runState.retryingFiles = true;
     for (var file of files) {
       try {
         var result = await api("runMigrationStep", [step4Payload({ phase: "storage_retry", file: { bucket_id: file.bucket_id, name: file.name } })]);
@@ -592,11 +632,15 @@
         file.reason = err.message;
       }
     }
+    runState.retryingFiles = false;
     if (runState.failedFiles.length) renderStorageReview(num(runState.failedFiles.length) + " files still need attention.");
     else return finishMigration();
   }
 
   function finishMigration() {
+    if (runState.finishing || runState.retryingFiles) return;
+    runState.finishing = true;
+    root.querySelectorAll("[data-file-action]").forEach(function (control) { control.disabled = true; });
     var finishButton = document.getElementById("finishWithMissingFiles");
     var retryButton = document.getElementById("retryMissingFiles");
     if (finishButton) finishButton.disabled = true;
@@ -640,17 +684,16 @@
       ["Reconfigure auth providers", "Re-enable Google/Apple/GitHub sign-in and set Site URL + redirect URLs on the new project so logins keep working."],
       ["Point your app at the new project", "Update your Supabase URL + publishable (anon) key in your app, then run login, storage, and payment tests before switching for real."]
     ];
-    var body = '<div class="mig-sheet" style="text-align:center">' +
-      '<div style="font-size:44px;line-height:1">🎉</div>' +
-      '<h2 style="margin-top:8px">' + (needsReview ? 'Migration finished with items to review' : 'Migration complete') + '</h2>' +
-      '<p class="lead" style="max-width:520px;margin-inline:auto">Check your transfer results and test the new project before you switch.</p>' +
+    var body = '<div class="mig-sheet">' +
+      '<h2>' + (needsReview ? 'Migration finished with items to review' : 'Migration complete') + '</h2>' +
+      '<p class="lead">Check your transfer results and test the new project before you switch.</p>' +
       (report ? reportSummary(report) + reportNotes(report) + '<button class="btn btn-glass" id="downloadMigrationReport">Download report</button>' : '') +
       note("ok", "Temporary helper details and target credentials have been cleared from this browser.") +
-      '<h3 style="margin:24px 0 12px;font-size:15px;text-align:left">Clean up the temporary access</h3>' +
+      '<h3 class="mig-subheading">Clean up temporary access</h3>' +
         cleanup.map(function (c, i) { return checkItem("cln" + i, c[0], c[1]); }).join("") +
-      '<h3 style="margin:24px 0 12px;font-size:15px;text-align:left">Finish the switch</h3>' +
+      '<h3 class="mig-subheading">Finish the switch</h3>' +
         next.map(function (c, i) { return checkItem("nxt" + i, c[0], c[1]); }).join("") +
-      '<div class="mig-actions"><a class="btn btn-ghost" href="/migration/">Done</a><span class="spacer"></span><a class="btn btn-primary" href="/app/">Build a native app →</a></div></div>';
+      '<div class="mig-actions"><a class="btn btn-ghost" href="/migration/project/">Migration history</a><span class="spacer"></span><a class="btn btn-primary" href="/app/">Build a native app</a></div></div>';
     root.innerHTML = head() + progress(4) + body;
     var download = document.getElementById("downloadMigrationReport");
     if (download) download.onclick = function () { downloadReport(report); };
@@ -663,20 +706,61 @@
   function checkItem(id, title, body) { return '<label class="mig-check-item" style="text-align:left"><input type="checkbox" id="' + id + '"><span><b>' + esc(title) + "</b><p>" + body + "</p></span></label>"; }
 
   /* ---------- Project view (/migration/:id) ---------- */
+  var PROJECT_STATUS = { connect: "Setup", target: "Setup", scan: "Ready to review", run: "In progress", test: "Ready to verify", done: "Complete" };
+  var PROVIDER_NAMES = { lovable: "Lovable Cloud", supabase: "Supabase", zip: "ZIP upload" };
+  function projectRoute(project) {
+    return esc(PROVIDER_NAMES[project.source_provider] || project.source_provider) + ' to ' + esc(PROVIDER_NAMES[project.target_provider] || project.target_provider);
+  }
+  function statusLabel(project) {
+    return '<span class="mig-status' + (project.status === "done" ? " complete" : "") + '">' + esc(PROJECT_STATUS[project.status] || project.status) + '</span>';
+  }
+  function displayDate(value) {
+    var date = new Date(value);
+    return value && Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date) : 'Unknown date';
+  }
+  function renderHistory(list) {
+    root.innerHTML = head("Review migrations linked to your GitHub account.") +
+      '<section class="mig-sheet mig-wide"><div class="mig-history-heading"><h2>Your migrations</h2><a class="btn btn-primary" href="/migration/new/">Open migration wizard</a></div>' +
+      '<div class="mig-filters"><div class="mig-field"><label for="projectSearch">Search migrations</label><input type="search" id="projectSearch" placeholder="Name or destination project ref"></div>' +
+      '<div class="mig-field"><label for="projectFilter">Status</label><select id="projectFilter"><option value="all">All statuses</option><option value="active">In progress</option><option value="done">Complete</option></select></div></div>' +
+      '<div id="projectResults" class="mig-list"></div><p id="projectCount" class="mig-muted" role="status"></p></section>';
+    var search = document.getElementById("projectSearch");
+    var filter = document.getElementById("projectFilter");
+    function showProjects() {
+      var query = String(search.value || "").trim().toLowerCase();
+      var status = filter.value || "all";
+      var matching = list.filter(function (project) {
+        var statusMatches = status === "all" || (status === "done" ? project.status === "done" : project.status !== "done");
+        return statusMatches && [project.name, project.target_project_ref].some(function (value) { return String(value || "").toLowerCase().includes(query); });
+      });
+      var items = matching.map(function (p) {
+        return '<a class="mig-list-row mig-project-row" href="/migration/project/?id=' + encodeURIComponent(p.id) + '"><div><strong>' + esc(p.name) +
+          '</strong><p>' + projectRoute(p) + ' · ' + esc(displayDate(p.updated_at || p.created_at)) + '</p></div>' + statusLabel(p) + '</a>';
+      });
+      document.getElementById("projectResults").innerHTML = items.join("") || '<p class="mig-empty">' + (list.length ? 'No migrations match these filters.' : 'No migrations yet. Completed and in-progress transfers will show here.') + '</p>';
+      document.getElementById("projectCount").textContent = list.length >= 50 ? num(matching.length) + " of your latest 50 migrations" : num(matching.length) + " migrations";
+    }
+    search.oninput = filter.onchange = showProjects;
+    showProjects();
+  }
   function initProject() {
-    if (!accessToken) { root.innerHTML = head() + '<div class="mig-sheet"><h2>Your migrations</h2><p class="lead">Sign in to see your private migration projects.</p><button class="btn btn-primary" id="pSignin">Sign in with GitHub</button></div>'; document.getElementById("pSignin").onclick = function () { signIn(); }; return; }
-    var m = location.pathname.match(/^\/migration\/([0-9a-f-]{36})/i);
-    if (!m) { return api("listMigrationProjects").then(function (list) {
-      root.innerHTML = head() + '<div class="mig-sheet"><h2>Your migrations</h2><div class="mig-actions" style="margin:0 0 18px"><span class="spacer"></span><a class="btn btn-primary" href="/migration/new/">New migration</a></div>' +
-        (list && list.length ? list.map(function (p) { return '<a class="mig-check-item" style="text-decoration:none;color:inherit;text-align:left" href="/migration/' + esc(p.id) + '"><span><b>' + esc(p.name) + '</b><p>' + esc(p.source_provider) + " → " + esc(p.target_provider) + " · " + esc(p.status) + "</p></span></a>"; }).join("") : '<div class="mig-note">No migrations yet. <a href="/migration/new/" style="color:#c4b5fd">Start one →</a></div>') + "</div>";
-    }).catch(function (e) { root.innerHTML = head() + note("err", esc(e.message)); }); }
-    api("getMigrationProject", [m[1]]).then(function (data) {
+    var oldPath = location.pathname.match(/^\/migration\/([0-9a-f-]{36})/i);
+    var id = oldPath ? oldPath[1] : new URLSearchParams(location.search).get("id");
+    function showError(e) {
+      root.innerHTML = head() + '<section class="mig-sheet mig-wide"><h2>Could not load migration</h2>' + note("err", esc(e.message)) + '<a class="btn btn-glass" href="/migration/project/">Migration history</a></section>';
+    }
+    if (!id) return api("listMigrationProjects").then(renderHistory).catch(showError);
+    return api("getMigrationProject", [id]).then(function (data) {
       if (!data.project) throw new Error("Project not found for your account.");
       var p = data.project;
-      root.innerHTML = head() + '<div class="mig-sheet"><h2>' + esc(p.name) + '</h2><p class="lead">' + esc(p.source_provider) + " → " + esc(p.target_provider) + " · status: " + esc(p.status) + '</p>' +
-        note(p.status === "done" || p.status === "test" ? "ok" : "", "Created " + esc(new Date(p.created_at).toLocaleString())) +
-        '<div class="mig-actions"><a class="btn btn-ghost" href="/migration/">All migrations</a><span class="spacer"></span><a class="btn btn-primary" href="/migration/new/">New migration</a></div></div>';
-    }).catch(function (e) { root.innerHTML = head() + note("err", esc(e.message)); });
+      var canResume = draft.projectId === p.id && p.status !== "done";
+      root.innerHTML = head() + '<section class="mig-sheet mig-wide"><div class="mig-history-heading"><h2>' + esc(p.name) + '</h2>' + statusLabel(p) + '</div><p class="lead">' + projectRoute(p) + '</p>' +
+        '<dl class="mig-project-meta"><div><dt>Started</dt><dd>' + esc(displayDate(p.created_at)) + '</dd></div><div><dt>Last updated</dt><dd>' + esc(displayDate(p.updated_at)) + '</dd></div>' +
+        (p.target_project_ref ? '<div><dt>Destination project</dt><dd>' + esc(p.target_project_ref) + '</dd></div>' : '') + '</dl>' +
+        (p.status !== "done" && !canResume ? '<p class="mig-muted">Use the tab where you started this migration to resume a saved transfer.</p>' : '') +
+        '<div class="mig-actions"><a class="btn btn-ghost" href="/migration/project/">All migrations</a><span class="spacer"></span>' +
+        (canResume ? '<a class="btn btn-primary" href="/migration/new/">Resume in this tab</a>' : '') + '</div></section>';
+    }).catch(showError);
   }
 
   /* ---------- router ---------- */

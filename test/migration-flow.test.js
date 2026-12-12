@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const wizard = fs.readFileSync(path.join(__dirname, "../website/migration.js"), "utf8");
 
-function browser({ draft, access, step, saved }) {
+function browser({ draft, access, step, saved, projects, view = "wizard" }) {
   const data = saved || new Map([["nz_migration_draft_v2", JSON.stringify(draft)]]);
   const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
   const local = new Map([["nz_web_supabase_access", "session"]]);
@@ -17,11 +17,12 @@ function browser({ draft, access, step, saved }) {
     return nodes.get(id);
   }
   const root = getElementById("migrationApp");
-  root.dataset.view = "wizard";
+  root.dataset.view = view;
   const history = [];
   const context = vm.createContext({
     window: { NativizeBilling: {
       parseAuthTokens: () => ({}), migrationAccess: async () => access,
+      listMigrationProjects: async () => projects,
       createMigrationProject: async () => { throw new Error("Must reuse the paid project"); },
       updateMigrationStatus: async (_token, id, status) => { history.push([id, status]); return { status }; },
       runMigrationStep: async (_token, payload) => step(payload),
@@ -80,15 +81,45 @@ test("an existing single-credit project can retry just a missing file and clears
   assert.match(app.root.innerHTML, /Continue migration/);
   app.getElementById("rvStart").onclick();
   await settled();
-  assert.match(app.root.innerHTML, /uploads\/projects\/missing\.pdf/);
+  assert.match(app.getElementById("fileResults").innerHTML, /uploads\/projects\/missing\.pdf/);
   assert.match(app.root.innerHTML, /1 \/ 2/);
-  app.getElementById("retryMissingFiles").onclick();
+  const search = app.getElementById("fileSearch");
+  search.value = "absent.jpg";
+  search.oninput();
+  assert.match(app.getElementById("fileResults").innerHTML, /No matching files/);
+  const retry = { dataset: { fileIndex: "0" } };
+  app.getElementById("fileResults").querySelectorAll = () => [retry];
+  search.value = "missing.pdf";
+  search.oninput();
+  retry.onclick();
   await settled();
   assert.deepEqual(phases, ["schema", "data", "auth", "storage", "finalize", "storage_retry"]);
   assert.deepEqual(app.history, [["paid-project", "run"], ["paid-project", "test"], ["paid-project", "done"]]);
   assert.match(app.root.innerHTML, /2 \/ 2/);
   assert.doesNotMatch(app.root.innerHTML, /missing\.pdf|fixture-helper-key|fixture-target-key/);
   assert.equal(app.data.has("nz_migration_draft_v2"), false);
+});
+
+test("migration history filters account projects by name, destination, and completion status", async () => {
+  const app = browser({ view: "project", access: { access: "max" }, projects: [
+    { id: "alpha", name: "Inventory", status: "done", source_provider: "lovable", target_provider: "supabase" },
+    { id: "beta", name: "Support", status: "run", target_project_ref: "testdestination", source_provider: "lovable", target_provider: "supabase" },
+  ] });
+  await settled();
+  const results = app.getElementById("projectResults");
+  assert.match(results.innerHTML, /Inventory/);
+  assert.match(results.innerHTML, /Support/);
+  const filter = app.getElementById("projectFilter");
+  filter.value = "done";
+  filter.onchange();
+  assert.match(results.innerHTML, /project\/\?id=alpha/);
+  assert.doesNotMatch(results.innerHTML, /Support/);
+  filter.value = "all";
+  const search = app.getElementById("projectSearch");
+  search.value = "TESTDEST";
+  search.oninput();
+  assert.match(results.innerHTML, /project\/\?id=beta/);
+  assert.doesNotMatch(results.innerHTML, /Inventory/);
 });
 
 test("pause saves the confirmed cursor and a reload resumes without persisting the destination credentials", async () => {
