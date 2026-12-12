@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'" />
+  <title>Migration tools — Nativize</title>
+  <link rel="icon" href="/favicon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/migration.css?v=20261212-features" />
+</head>
+<body>
+  <main id="migrationTools" class="migration-main">
+    <div class="migration-shell">
+      <header class="mig-top"><a class="mig-back" href="/migration/new/">App migration</a><div class="mig-title"><h1>Migration tools</h1><p>Prepare the switch and protect what you moved.</p></div></header>
+      <section class="mig-sheet mig-wide" id="switch-app">
+        <h2>Switch your app</h2>
+        <p class="lead">Find references to the old Supabase project. Review a draft before making any change to your default branch.</p>
+        <p id="mtSignIn" class="mig-note">Open <a href="/app/">Studio</a> in this tab and sign in with GitHub first.</p>
+        <div class="mig-field"><label for="mtRepo">GitHub repository</label><input id="mtRepo" placeholder="owner/repo" autocomplete="off" maxlength="140" /></div>
+        <div class="mig-filters"><div class="mig-field"><label for="mtSource">Source project ref</label><input id="mtSource" autocomplete="off" maxlength="24" /></div>
+          <div class="mig-field"><label for="mtTarget">Destination project ref</label><input id="mtTarget" autocomplete="off" maxlength="24" /></div></div>
+        <div class="mig-actions"><button class="btn btn-primary" id="mtScan" type="button">Scan repository</button><button class="btn btn-glass" id="mtDraft" type="button" disabled>Create draft pull request</button></div>
+        <p class="mig-muted" id="mtStatus" role="status"></p><ul id="mtResult" class="mig-tool-results"></ul>
+        <div class="mig-feature" id="functions-settings"><h3>Functions and settings</h3><p>Download a manual GitHub workflow to deploy detected Edge Functions and optionally apply the reviewed Auth URLs to the destination.</p>
+          <details><summary>Include destination Auth URLs</summary><div class="mig-field"><label for="mtSiteUrl">Auth site URL (optional)</label><input id="mtSiteUrl" type="url" autocomplete="off" maxlength="500" placeholder="https://your-app.example/" /></div>
+            <div class="mig-field"><label for="mtRedirects">Approved redirects (one per line)</label><textarea id="mtRedirects" rows="3" maxlength="4000" placeholder="https://your-app.example/auth/callback"></textarea></div><p>Leave redirects blank to preserve the existing list. Entering URLs replaces the destination list when you run the workflow.</p></details>
+          <button class="btn btn-glass" id="mtFunctions" type="button">Download deployment kit</button><p class="mig-muted" id="mtFunctionStatus" role="status"></p></div>
+      </section>
+      <section class="mig-sheet mig-wide" id="scheduled-backups">
+        <h2>Scheduled backups</h2><p class="lead">Create a GitHub Actions workflow that saves the public database schema and storage files to your private AWS bucket. The kit includes commands to inspect a snapshot and recover a table or file.</p>
+        <div class="mig-filters"><div class="mig-field"><label for="mtBackupRef">Project to back up</label><input id="mtBackupRef" autocomplete="off" maxlength="24" /></div>
+          <div class="mig-field"><label for="mtFrequency">Schedule</label><select id="mtFrequency"><option value="daily">Daily</option><option value="weekly">Weekly</option></select></div></div>
+        <button class="btn btn-glass" id="mtBackup" type="button">Download backup kit</button><p class="mig-muted" id="mtBackupStatus" role="status"></p>
+      </section>
+    </div>
+  </main>
+  <script src="/lib/github.js?v=20261212-features"></script>
+  <script src="/lib/zip.js"></script>
+  <script src="/lib/project-checks.js?v=20261212-features"></script>
+  <script src="/lib/project-operations.js?v=20261212-verified"></script>
+  <script src="/lib/migration-tools.js?v=20261212-verified"></script>
+</body>
+</html>

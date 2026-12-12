@@ -1,0 +1,57 @@
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;background:#eae5fa;color:#18172e;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input{font:inherit} button{cursor:pointer;color:inherit} button:focus-visible,input:focus-visible{outline:3px solid #5c28ce;outline-offset:2px}
+.habitly{min-height:100dvh;max-width:650px;margin:auto;display:flex;flex-direction:column;background:#ede8fc}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:22px 16px 13px;background:#e8e2fb}
+header strong{font-size:24px;letter-spacing:-.04em} header div{display:flex;gap:8px}
+header button{border:0;border-radius:12px;width:39px;height:39px;background:#f9f7ff;display:grid;place-items:center}
+header img,nav img,.habit-icon img,.habit-check img{width:23px;height:23px;display:block}
+.habit-content{padding:9px 15px 22px;flex:1}
+h1{font-size:44px;line-height:1.06;letter-spacing:-.05em;margin:12px 0 4px} p{color:#565474;font-size:15px;margin:0 0 25px;line-height:1.45}
+.habit-rows{display:grid;gap:8px}
+.habit-row{display:grid;grid-template-columns:52px 1fr 32px;align-items:center;gap:12px;text-align:left;border:0;border-radius:14px;background:#f9f7ff;min-height:69px;padding:9px 12px;width:100%}
+.habit-row:hover{background:#fff}.habit-row strong{display:block;font-size:16px;line-height:1.2}.habit-row small{display:block;font-size:13px;color:#575575;margin-top:3px}
+.habit-icon{background:#d9f9a8;min-height:46px;border-radius:11px;display:grid;place-items:center}.habit-row:nth-child(2) .habit-icon{background:#e3d7fb}
+.habit-check{width:28px;height:28px;border:2px solid #c9c1e0;border-radius:50%;display:grid;place-items:center}
+.habit-check img{visibility:hidden;filter:invert(1);width:17px;height:17px}.habit-row[aria-pressed=true] .habit-check{background:#7343df;border-color:#7343df}.habit-row[aria-pressed=true] .habit-check img{visibility:visible}
+.habit-progress{margin-top:21px;display:flex;gap:12px;background:#7044d8;color:white;border-radius:15px;padding:15px 14px 17px;align-items:start}
+.habit-progress img{width:31px;height:31px;filter:invert(1)} .habit-progress div{flex:1}.habit-progress span,.habit-progress strong{display:block}.habit-progress span{font-size:13px}.habit-progress strong{font-size:23px;line-height:1.1;margin-top:2px}
+.habit-progress progress{width:100%;height:10px;margin-top:10px;accent-color:#d9f9a8}
+.habit-list,.habit-setting{background:#f9f7ff;border-radius:12px;padding:7px 13px}.habit-list div{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #eae3fc;padding:8px 0}.habit-list div:last-child{border:0}.habit-list dt{font-weight:650}.habit-list dd{margin:0;color:#565474}
+.habit-setting{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px}.habit-setting small{display:block;color:#565474;margin-top:3px}.habit-setting input{accent-color:#7044d8;width:20px;height:20px;flex:none}
+.habit-setting-reset{margin-top:12px;border:1px solid #d0c4ed;border-radius:10px;background:#f9f7ff;padding:9px 12px}
+nav{display:flex;justify-content:space-around;gap:4px;min-height:71px;border-radius:20px 20px 0 0;background:#f9f7ff;padding:7px 6px}
+nav button{display:grid;place-items:center;align-content:center;gap:3px;min-width:65px;color:#575477;font-size:12px;border:0;background:transparent;border-radius:8px}
+nav button[aria-current=page]{color:#6134d1;font-weight:700} nav button[aria-current=page] img{filter:invert(25%) sepia(91%) saturate(3300%) hue-rotate(250deg)}
+
+body{background:#f0edf6;color:#201b2d;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.habitly{background:#f5f2fa}
+header{padding:26px 24px 14px;background:transparent}
+header strong{font-size:21px;font-weight:690;letter-spacing:-.03em}
+header button{width:38px;height:38px;background:#eae4f4}
+header button:hover{background:#e2d9ef}
+header img,nav img{width:20px;height:20px}
+.habit-content{padding:16px 24px 22px}
+h1{margin:7px 0 6px;font-size:48px;letter-spacing:-.04em;font-weight:660}
+p{margin-bottom:25px;color:#625970}
+.habit-rows{gap:0;padding:0 12px;background:#fff;border-radius:15px}
+.habit-row{min-height:72px;gap:12px;grid-template-columns:40px 1fr 28px;padding:8px 3px;border-radius:0;background:transparent}
+.habit-row+.habit-row{border-top:1px solid #ece7f2}
+.habit-row:hover{background:#faf7fd}
+.habit-row strong{font-weight:640}.habit-row small{color:#676071}
+.habit-icon{min-height:40px;background:#e9f0d6;border-radius:10px}
+.habit-row:nth-child(2) .habit-icon{background:#ede5fa}
+.habit-icon img{width:20px;height:20px}
+.habit-check{width:24px;height:24px;border:1px solid #9c91ab}
+.habit-check img{width:15px;height:15px}
+.habit-row[aria-pressed=true] .habit-check{background:#674593;border-color:#674593}
+.habit-progress{margin-top:17px;align-items:center;padding:16px;background:#332743;border-radius:14px}
+.habit-progress img{width:25px;height:25px;opacity:.9}
+.habit-progress span{color:#e2d7ee}.habit-progress strong{font-size:21px;font-weight:630}
+.habit-progress progress{display:block;height:5px;border:0;border-radius:20px;overflow:hidden;color:#dce9a9;background:#5f506e}
+.habit-progress progress::-webkit-progress-bar{background:#5f506e}
+.habit-progress progress::-webkit-progress-value{background:#dce9a9}
+.habit-progress progress::-moz-progress-bar{background:#dce9a9}
+nav{border-radius:0;background:transparent;border-top:1px solid #e7e0ef;padding:9px 6px 12px}
+nav button:hover{background:#ebe4f4}
+nav button[aria-current=page]{color:#5d3b87}

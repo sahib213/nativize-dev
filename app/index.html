@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://github.com https://codeload.github.com https://gaaxcbarmiwtojblkkyh.supabase.co https://www.google-analytics.com https://www.googletagmanager.com; img-src 'self' data: blob: https://www.google-analytics.com; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; upgrade-insecure-requests" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://github.com https://codeload.github.com https://gaaxcbarmiwtojblkkyh.supabase.co https://www.google-analytics.com https://www.googletagmanager.com; img-src 'self' data: blob: https://www.google-analytics.com; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; frame-src https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" />
   <title>Nativize Studio — generate native apps from your repo</title>
   <meta name="description" content="Open Nativize Studio to sign in with GitHub, verify your plan, and generate native app builds from a GitHub repository." />
   <meta name="robots" content="index,follow,max-image-preview:large" />
@@ -35,7 +35,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/site.webmanifest" />
   <link rel="stylesheet" href="/styles.css?v=20260710-migration-home" />
-  <link rel="stylesheet" href="/app.css?v=20260627-authlock" />
+  <link rel="stylesheet" href="/app.css?v=studio-activity" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -77,78 +77,175 @@
   }
   </script>
 </head>
-<body class="app-body">
-  <div class="aurora" aria-hidden="true">
-    <span class="blob blob-1"></span><span class="blob blob-2"></span><span class="blob blob-3"></span>
-    <div class="grid-overlay"></div>
-  </div>
-
-  <header class="site-header scrolled">
-    <nav class="nav container">
-      <a class="brand" href="/">
-        <span class="brand-mark"><svg viewBox="0 0 128 128"><defs><linearGradient id="bm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c3aed"/><stop offset=".5" stop-color="#4f46e5"/><stop offset="1" stop-color="#2563eb"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#bm)"/><path d="M64 30 L86 54 L72 54 L72 96 L56 96 L56 54 L42 54 Z" fill="white"/></svg></span>
-        <span class="brand-name">Nativize <span class="studio-tag">Studio</span></span>
-      </a>
-      <div class="nav-cta">
-        <span class="plan-badge" id="planBadge">Free</span>
-        <a class="btn btn-ghost" href="/support/">Help</a>
-        <a class="btn btn-primary" href="/pricing/">Upgrade</a>
-      </div>
-    </nav>
+<body class="app-body studio-workbench" data-pane="preview">
+  <header class="workbench-bar">
+    <a class="workbench-brand" href="/" aria-label="Nativize home"><img src="/favicon-192.png" alt="" width="22" height="22" /><span>Nativize <span class="workbench-wordmark-suffix">Studio</span></span></a>
+    <div class="workbench-context" id="workbenchContext" hidden><span class="workbench-project" id="workbenchProject"></span><span class="workbench-repo" id="workbenchRepo"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#github"></use></svg><span></span></span></div>
+    <button class="studio-chip" id="studioChip" type="button" hidden></button>
+    <div class="workbench-actions">
+      <a class="workbench-button is-quiet workbench-migration" href="/migration/"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#transfer"></use></svg>App migration<svg class="ic ic-sm" aria-hidden="true"><use href="/assets/tabler/studio.svg#arrow-up-right"></use></svg></a>
+      <button class="workbench-button is-quiet studio-open-tools" id="studioOpenTools" type="button" aria-controls="studioToolDirectory" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#sliders"></use></svg>Tools</button>
+      <button class="workbench-button is-quiet studio-account" id="studioAccount" type="button" hidden></button>
+    </div>
   </header>
 
-  <main class="container studio">
-    <div class="studio-intro">
-      <h1>Build native apps from <span class="grad-text">any GitHub repo</span></h1>
-      <p>Connect a repo (your Lovable app, or any Vite/React project), pick your options, and Nativize generates the kit, pushes it, and builds real apps in the cloud — right here. Already set up? Just rebuild after a change.</p>
-    </div>
-
-    <!-- Plan + billing bar -->
-    <section class="plan-bar card" id="planBar">
-      <div class="plan-bar-left">
-        <div class="plan-now">Current plan: <b id="planName">Free</b></div>
-        <div class="plan-caps" id="planCaps"></div>
-      </div>
-      <div class="plan-bar-right">
-        <div class="lic-row">
-          <button class="btn btn-glass" id="accountBtn">Sign in with GitHub</button>
-          <button class="btn btn-primary" id="checkoutBtn">Choose plan</button>
+  <main class="workbench-grid">
+    <aside class="workbench-rail" aria-labelledby="workbenchHeading">
+      <div class="workbench-controls" id="studioScroll">
+        <button class="studio-back" id="studioBack" type="button" hidden><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#arrow-left"></use></svg>Project</button>
+        <h1 id="workbenchHeading" tabindex="-1">Project</h1>
+        <div id="studioView" class="studio-view">
+          <p class="studio-lead">Turn a web app on GitHub into iOS and Android builds you can test.</p>
         </div>
-        <div class="lic-status" id="licStatus"></div>
-        <a class="lic-buy" href="/pricing/">See plans →</a>
-        <a class="lic-buy" id="cancelSubLink" href="/cancel-subscription/" hidden>Cancel subscription</a>
+
+        <section class="studio-view" id="studioNative" hidden>
+          <p class="studio-lead">These settings go into the next build.</p>
+          <div id="studioMount" class="studio-mount"></div>
+        </section>
+
+        <nav class="studio-view studio-tool-directory" id="studioToolDirectory" aria-label="Studio tools" hidden>
+          <section aria-labelledby="studioMigrateTitle">
+            <h2 id="studioMigrateTitle">App migration</h2>
+            <p class="studio-hint">Included with Max or available as a one-time purchase.</p>
+            <a class="studio-row" href="/migration/new/"><span><b>Move from Lovable Cloud</b><small>Copy your database, users, and storage to Supabase.</small></span><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#chevron-right"></use></svg></a>
+            <a class="studio-row" href="/migration/new/?source=supabase"><span><b>Copy a Supabase project</b><small>Start a transfer between Supabase projects.</small></span><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#chevron-right"></use></svg></a>
+            <a class="studio-row" href="/migration/project/"><span><b>Migration history</b><small>Resume a transfer or review a finished one.</small></span><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#chevron-right"></use></svg></a>
+          </section>
+          <section aria-labelledby="studioBackendTitle">
+            <h2 id="studioBackendTitle">Backend tools</h2>
+            <a class="studio-row" href="/migration/tools/#switch-app"><span><b>Switch to your new backend</b><small>Review old Supabase references in a draft pull request.</small></span><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#chevron-right"></use></svg></a>
+            <a class="studio-row" href="/migration/tools/#functions-settings"><span><b>Functions and Auth settings</b><small>Prepare a deployment kit and review redirect URLs.</small></span><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#chevron-right"></use></svg></a>
+            <details class="studio-backup">
+              <summary>Backups and restores</summary>
+              <p class="studio-hint">Download a GitHub Actions backup kit with commands to recover a table or file. It doesn’t start a backup until you set it up.</p>
+              <form id="studioBackupForm" class="studio-push-form">
+                <label>Supabase project ref <input name="projectRef" type="text" required minlength="18" maxlength="24" pattern="[a-z0-9]{18,24}" autocomplete="off" spellcheck="false" /></label>
+                <label>Schedule <select name="frequency"><option value="daily">Daily</option><option value="weekly">Weekly</option></select></label>
+                <button class="workbench-button" type="submit">Download backup kit</button>
+                <p id="studioBackupStatus" class="studio-hint" role="status"></p>
+              </form>
+              <a class="studio-link" href="/migration/tools/#scheduled-backups">Open backup tools</a>
+            </details>
+          </section>
+          <section aria-labelledby="studioHelpTitle">
+            <h2 id="studioHelpTitle">Help</h2>
+            <a class="studio-row" href="/support/"><span><b>Get support</b><small>Get help with sign-in, builds, migrations, or billing.</small></span><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#chevron-right"></use></svg></a>
+            <a class="studio-row" href="/feature-request/"><span><b>Request a feature</b><small>Tell us what would make Studio work better for you.</small></span><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#chevron-right"></use></svg></a>
+          </section>
+        </nav>
+
+        <section class="studio-view" id="studioTools" aria-label="Release checks" hidden>
+          <h2 class="studio-tool-title" id="studioReleaseToolsTitle" hidden>Release checks</h2>
+          <details>
+            <summary>App Store readiness</summary>
+            <p>Check your settings and see what still needs testing before you submit.</p>
+            <button class="workbench-button" id="studioReadiness" type="button">Check readiness</button>
+            <ul id="studioReadinessResults" class="studio-checklist" aria-live="polite"></ul>
+            <a href="https://developer.apple.com/app-store/review/guidelines/" target="_blank" rel="noopener noreferrer">Apple’s App Review Guidelines</a>
+          </details>
+          <details>
+            <summary>Send a test push</summary>
+            <p>Try one device on a paid plan. Copy the Firebase registration token from your app on a real device, and use a short-lived Google access token with Firebase Messaging access.</p>
+            <form id="studioPushTest" class="studio-push-form" method="post" autocomplete="off" novalidate>
+              <label>Firebase project ID <input name="project" type="text" maxlength="30" spellcheck="false" required></label>
+              <label>Device registration token <input name="deviceToken" type="password" maxlength="4096" required></label>
+              <label>Google access token <input name="googleToken" type="password" maxlength="4096" required></label>
+              <label>Title <input name="title" type="text" maxlength="80" placeholder="Nativize test"></label>
+              <label>Message <input name="body" type="text" maxlength="250" placeholder="Your app can receive push notifications."></label>
+              <button class="workbench-button" type="submit">Send test</button>
+            </form>
+            <p id="studioPushStatus" role="status"></p>
+            <a href="https://firebase.google.com/docs/cloud-messaging/send/v1-api" target="_blank" rel="noopener noreferrer">Firebase access token setup</a>
+          </details>
+        </section>
+
+        <section class="studio-view plan-bar" id="planBar" hidden>
+          <div class="plan-now"><span>Current plan</span> <b id="planName">Free</b> <span class="plan-badge" id="planBadge" hidden>Free</span></div>
+          <div class="plan-caps" id="planCaps"></div>
+          <div class="lic-row">
+            <button class="workbench-button" id="checkoutBtn" type="button">Choose plan</button>
+            <button class="workbench-button is-quiet" id="accountBtn" type="button">Refresh plan</button>
+          </div>
+          <a class="lic-buy" id="cancelSubLink" href="/cancel-subscription/" hidden>Cancel subscription</a>
+          <div class="studio-signed" id="studioSigned" hidden></div>
+        </section>
+        <div class="lic-status" id="licStatus" role="status"></div>
+      </div>
+      <section class="studio-dock" id="studioDock" aria-label="Native build" hidden></section>
+    </aside>
+
+    <section class="workbench-canvas" aria-label="Project canvas">
+      <div class="workbench-toolbar">
+        <div class="workbench-tabs" role="tablist" aria-label="Canvas views">
+          <button type="button" id="tabPreview" role="tab" aria-controls="canvasPreview" aria-selected="true"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#eye"></use></svg>Preview</button>
+          <button type="button" id="tabFiles" role="tab" aria-controls="canvasFiles" aria-selected="false" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#code"></use></svg>Files</button>
+        </div>
+        <form class="workbench-preview-form" id="workbenchPreviewForm" autocomplete="off" novalidate>
+          <label class="workbench-visually-hidden" for="workbenchUrl">Preview URL</label>
+          <div class="workbench-url-row"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#link"></use></svg><input type="url" id="workbenchUrl" placeholder="Paste your app’s URL to preview it" required maxlength="2048" spellcheck="false" aria-describedby="workbenchNotice" /><button class="workbench-load" type="submit">Load preview</button></div>
+        </form>
+        <div class="workbench-device-tools" id="workbenchDeviceTools">
+          <div class="workbench-seg" id="workbenchDeviceSeg" role="group" aria-label="Preview device">
+            <button type="button" data-device="iphone" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#iphone"></use></svg>iPhone</button>
+            <button type="button" data-device="android" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#android"></use></svg>Android</button>
+            <button type="button" data-device="desktop" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#desktop"></use></svg>Desktop</button>
+          </div>
+          <button type="button" class="workbench-icon" id="workbenchReload" aria-label="Reload preview" title="Reload preview"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#refresh"></use></svg></button>
+          <a class="workbench-icon" id="workbenchExternal" href="./sample/" target="_blank" rel="noopener noreferrer" aria-label="Open preview in a new tab" title="Open preview in a new tab"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#external"></use></svg></a>
+        </div>
+      </div>
+      <div id="canvasPreview" role="tabpanel" aria-labelledby="tabPreview" class="workbench-preview">
+        <p id="workbenchNotice" role="status" hidden></p>
+        <div class="workbench-device-well" id="workbenchDeviceWell">
+          <div class="workbench-bezel" id="workbenchBezel" data-device="iphone">
+            <div class="workbench-phone-bar">
+              <time id="workbenchClock" aria-label="Local time"></time>
+              <button class="workbench-grab" id="workbenchGrab" type="button" aria-label="Reposition preview" aria-describedby="workbenchGrabHelp" title="Drag to move up or down. Click to reset."><span aria-hidden="true"></span></button>
+              <span class="workbench-visually-hidden" id="workbenchGrabHelp">Drag or use the Up and Down arrow keys. Press Home or click to reset.</span>
+            </div>
+            <div class="workbench-frame" id="workbenchFrame"><iframe id="workbenchIframe" title="Live web app preview" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" src="./sample/"></iframe></div>
+          </div>
+        </div>
+        <div class="workbench-statusbar">
+          <svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#eye"></use></svg><strong>Web preview</strong>
+          <span class="workbench-preview-label" id="workbenchPreviewLabel">Habitly sample</span><span class="workbench-preview-note">in a browser frame. Native features only run in the native build.</span>
+          <button class="workbench-text" id="workbenchSample" type="button" hidden>Use sample</button>
+          <select class="workbench-device" id="workbenchDevice" aria-label="Preview device"><option value="iphone">iPhone</option><option value="android">Android</option><option value="desktop">Desktop</option></select>
+          <details class="workbench-more" id="workbenchMore"><summary aria-label="More preview options"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#dots"></use></svg></summary><div class="workbench-menu"><button type="button" data-more="reload">Reload preview</button><a id="workbenchMoreExternal" href="./sample/" target="_blank" rel="noopener noreferrer">Open in a new tab</a><button type="button" data-more="sample">Use sample</button><button type="button" data-more="files">View files</button></div></details>
+          <span class="workbench-dimensions" id="workbenchDimensions">390 × 844</span>
+          <div class="workbench-seg workbench-zoom" role="group" aria-label="Preview size"><button type="button" id="workbenchFit" aria-pressed="true">Fit</button><button type="button" id="workbenchActual" aria-pressed="false">Actual size</button></div>
+        </div>
+      </div>
+      <div id="canvasFiles" role="tabpanel" aria-labelledby="tabFiles" class="workbench-files" hidden>
+        <div class="workbench-files-head"><div><h2>Generated files</h2><p>What the next build adds, based on your current settings. Nothing is written to GitHub until you confirm a build.</p></div><button class="workbench-button" type="button" id="workbenchRefreshFiles">Refresh files</button></div>
+        <p id="workbenchFilesNotice" role="status"></p>
+        <div class="workbench-file-view"><div id="workbenchFileList" class="workbench-file-list" aria-label="Generated files"></div><div class="workbench-code"><div class="workbench-code-head"><span id="workbenchFilename"></span><button class="workbench-text" type="button" id="workbenchCopyFile">Copy</button></div><pre tabindex="0"><code id="workbenchFileCode"></code></pre></div></div>
       </div>
     </section>
-
-    <!-- Existing-kit detector (Update flow) -->
-    <section class="detect-bar" id="detectBar" hidden>
-      <span class="detect-ico">↻</span>
-      <div class="detect-copy">
-        <b id="detectTitle">This repo is already Nativized</b>
-        <span id="detectSub">You can rebuild with your latest changes without re-pushing the kit.</span>
-      </div>
-      <button class="btn btn-glass" id="rebuildBtn">Just rebuild</button>
-    </section>
-
-    <!-- The panel mounts here (reuses the extension's full builder UI) -->
-    <div id="studioMount" class="studio-mount"></div>
-
-    <p class="studio-note">
-      Your GitHub connection stays in your browser session and is used only for
-      secure downloads and repository actions. Store credentials become encrypted GitHub Actions secrets.
-    </p>
   </main>
 
+  <div class="studio-strip" id="studioStrip" hidden></div>
+  <nav class="studio-bottom" aria-label="Studio">
+    <div class="workbench-seg" role="group" aria-label="View"><button type="button" data-pane="preview" aria-pressed="true">Preview</button><button type="button" data-pane="project" aria-pressed="false">Project</button></div>
+    <div id="studioBottomAction"></div>
+  </nav>
+  <div class="workbench-visually-hidden" id="studioAnnounce" role="status"></div>
+
   <!-- Shared runtime (same modules the extension uses) -->
-  <script src="/lib/plans.js?v=20260629-paid-perms"></script>
-  <script src="/lib/billing.js?v=20260709-subscription-cancel"></script>
-  <script src="/lib/kit-generator.js?v=20260630-branded-downloads"></script>
+  <script src="/lib/plans.js?v=concept-a"></script>
+  <script src="/lib/billing.js?v=concept-a"></script>
+  <script src="/lib/kit-generator.js?v=concept-a"></script>
   <script src="/lib/zip.js?v=20260630-download-fix"></script>
   <script src="/lib/vendor/tweetnacl.js?v=20260627-authlock"></script>
   <script src="/lib/vendor/blake2b.js?v=20260627-authlock"></script>
   <script src="/lib/sealedbox.js?v=20260627-authlock"></script>
-  <script src="/lib/github.js?v=20260630-download-fix"></script>
-  <script src="/lib/panel.js?v=20260701-centered-icons-video"></script>
-  <script src="/app.js?v=20260710-persistent-auth"></script>
+  <script src="/lib/github.js?v=concept-a"></script>
+  <script src="/lib/panel.js?v=concept-a"></script>
+  <script src="/lib/project-checks.js?v=20261212-features"></script>
+  <script src="/lib/project-operations.js?v=20261212-verified"></script>
+  <script src="/lib/studio-release.js?v=studio-activity"></script>
+  <script src="/lib/studio-workbench.js?v=studio-activity"></script>
+  <script src="/lib/studio-project.js?v=studio-activity"></script>
+  <script src="/app.js?v=studio-activity"></script>
 </body>
 </html>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex,nofollow" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; img-src 'self'; style-src 'self'; form-action 'none'; object-src 'none'; base-uri 'none'" />
+  <title>Habitly — Studio sample</title>
+  <link rel="stylesheet" href="./sample.css?v=refined" />
+</head>
+<body>
+  <main class="habitly">
+    <header><strong>Habitly</strong><div><button type="button" id="remindersShortcut" aria-label="Open reminder settings"><img src="/assets/tabler/bell.svg" alt="" /></button><button type="button" id="settingsShortcut" aria-label="Open settings"><img src="/assets/tabler/settings.svg" alt="" /></button></div></header>
+    <section class="habit-content" id="today">
+      <h1>Today</h1><p>Build better habits, one day at a time.</p>
+      <div class="habit-rows">
+        <button class="habit-row" type="button" aria-pressed="true" data-habit="water"><span class="habit-icon"><img src="/assets/tabler/droplet.svg" alt="" /></span><span><strong>Drink water</strong><small>8 glasses</small></span><span class="habit-check" aria-hidden="true"><img src="/assets/tabler/check.svg" alt="" /></span></button>
+        <button class="habit-row" type="button" aria-pressed="false" data-habit="exercise"><span class="habit-icon"><img src="/assets/tabler/barbell.svg" alt="" /></span><span><strong>Exercise</strong><small>30 minutes</small></span><span class="habit-check" aria-hidden="true"><img src="/assets/tabler/check.svg" alt="" /></span></button>
+        <button class="habit-row" type="button" aria-pressed="false" data-habit="read"><span class="habit-icon"><img src="/assets/tabler/book.svg" alt="" /></span><span><strong>Read</strong><small>20 minutes</small></span><span class="habit-check" aria-hidden="true"><img src="/assets/tabler/check.svg" alt="" /></span></button>
+      </div>
+      <section class="habit-progress" aria-label="Today’s progress"><img src="/assets/tabler/flame.svg" alt="" /><div><span>Today’s progress</span><strong id="habitProgress" aria-live="polite">1 of 3 done</strong><progress id="habitMeter" value="1" max="3" aria-label="Habits complete"></progress></div></section>
+    </section>
+    <section class="habit-content" id="habits" hidden>
+      <h1>Habits</h1><p>Small steps worth showing up for.</p>
+      <dl class="habit-list"><div><dt>Drink water</dt><dd>8 glasses</dd></div><div><dt>Exercise</dt><dd>30 minutes</dd></div><div><dt>Read</dt><dd>20 minutes</dd></div></dl>
+    </section>
+    <section class="habit-content" id="settings" hidden>
+      <h1>Settings</h1><p>Make this sample feel like yours.</p>
+      <label class="habit-setting"><span><strong>Reminders</strong><small>Demo preference only. No notifications are sent.</small></span><input type="checkbox" id="habitReminders" /></label>
+      <button type="button" id="habitReset" class="habit-setting-reset">Reset sample progress</button>
+    </section>
+    <nav aria-label="Habitly screens">
+      <button type="button" data-screen="today" aria-current="page"><img src="/assets/tabler/home.svg" alt="" />Today</button>
+      <button type="button" data-screen="habits"><img src="/assets/tabler/plant.svg" alt="" />Habits</button>
+      <button type="button" data-screen="settings"><img src="/assets/tabler/settings.svg" alt="" />Settings</button>
+    </nav>
+  </main>
+  <script src="./sample.js"></script>
+</body>
+</html>

@@ -13,6 +13,7 @@
   var Panel = window.NativizePanel;
   var Plans = window.NativizePlans;
   var Billing = window.NativizeBilling;
+  var Release = window.NativizeRelease;
 
   var $ = function (id) { return document.getElementById(id); };
 
@@ -25,8 +26,10 @@
     supabaseRefresh: "nz_web_supabase_refresh",
     pendingPlan: "nz_web_pending_plan",
     pkceVerifier: "nz_web_pkce_verifier",
+    authReturn: "nz_web_auth_return",
     loginAttempts: "nz_web_login_attempts",
-    repos: "nz_web_repos"
+    repos: "nz_web_repos",
+    projects: "nz_web_projects"
   };
   function load(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) || fallback; } catch (e) { return fallback; } }
   function store(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
@@ -53,6 +56,7 @@
   if (supabaseRefresh) storePersistentText(K.supabaseRefresh, supabaseRefresh);
   var billingStatus = Billing.normalize(loadSession(K.billing, null));
   var nativizedRepos = load(K.repos, []);
+  var workbench, studio, panel;
 
   function setStatus(message, cls) {
     var status = $("licStatus");
@@ -78,12 +82,14 @@
     var tokens = Billing.parseAuthTokens(window.location.href);
     if (tokens.error) {
       storeText(K.pkceVerifier, "");
+      storeText(K.authReturn, "");
       setStatus("Sign-in failed: " + tokens.error, "err");
       clearAuthCallback();
       return;
     }
     if (tokens.accessToken || tokens.refreshToken || tokens.githubToken) {
       storeText(K.pkceVerifier, "");
+      storeText(K.authReturn, "");
       setStatus("Sign-in failed a security check. Please start again.", "err");
       clearAuthCallback();
       return;
@@ -92,6 +98,7 @@
 
     var verifier = loadText(K.pkceVerifier);
     if (!verifier) {
+      storeText(K.authReturn, "");
       setStatus("Sign-in failed a security check. Please start again.", "err");
       clearAuthCallback();
       return;
@@ -110,11 +117,14 @@
           savedToken = session.githubToken;
           storeText(K.token, savedToken);
         }
+        var next = window.NativizeWorkbench.migrationReturn(loadText(K.authReturn), location.origin);
+        storeText(K.authReturn, "");
         clearAuthCallback();
-        window.location.reload();
+        if (next) window.location.replace(next); else window.location.reload();
       })
       .catch(function (err) {
         storeText(K.pkceVerifier, "");
+        storeText(K.authReturn, "");
         setStatus("Sign-in failed: " + (err && err.message || err), "err");
         clearAuthCallback();
       });
@@ -125,10 +135,14 @@
   function appsUsed() { return Number.isFinite(Number(billingStatus.appsUsed)) ? Number(billingStatus.appsUsed) : nativizedRepos.length; }
 
   function setBillingStatus(next) {
+    var before = currentPlanId();
     billingStatus = Billing.normalize(next);
     storeSession(K.billing, billingStatus);
     renderPlan();
     if (panel && typeof panel.setPlan === "function") panel.setPlan(currentPlanId());
+    // Free clears paid choices in the panel, so a paid plan reloads the saved ones.
+    if (before !== currentPlanId() && currentPlanId() !== "free" && studio) mountPanel(currentNative);
+    if (studio) studio.render();
     return billingStatus;
   }
 
@@ -181,15 +195,15 @@
     var limit = billingStatus.appsLimit || plan.apps;
     var locked = Plans.lockedFeatures(planId);
     var caps = [];
-    caps.push("Apps: " + used + " / " + limit);
-    caps.push("Platforms: " + plan.platforms.join(", "));
-    if (locked.indexOf("push") > -1) caps.push("Push: paid");
-    if (locked.indexOf("permissions") > -1) caps.push("Permissions: paid");
-    if (locked.indexOf("social") > -1) caps.push("Sign-in: paid");
-    if (locked.indexOf("storeUpload") > -1) caps.push("Store upload: paid");
-    if (plan.watermark) caps.push("Watermark: yes");
+    var names = { ios: "iOS", android: "Android", mac: "Mac", windows: "Windows" };
+    caps.push(used + " of " + limit + (limit === 1 ? " app" : " apps") + " used");
+    caps.push("Builds for " + plan.platforms.map(function (p) { return names[p] || p; }).join(", "));
+    var paid = [["push", "push notifications"], ["permissions", "permissions"], ["social", "native sign-in"], ["storeUpload", "store uploads"]]
+      .filter(function (pair) { return locked.indexOf(pair[0]) > -1; }).map(function (pair) { return pair[1]; });
+    if (paid.length) caps.push("Paid plans add " + paid.join(", "));
+    if (plan.watermark) caps.push("Builds carry a Nativize watermark");
     $("planCaps").innerHTML = caps.map(function (c) { return "<span>" + c + "</span>"; }).join("");
-    $("accountBtn").textContent = supabaseAccess ? "Refresh plan" : "Sign in with GitHub";
+    $("accountBtn").hidden = !supabaseAccess;
     $("checkoutBtn").textContent = planId === "free" ? "Choose plan" : "Change plan";
     if ($("cancelSubLink")) $("cancelSubLink").hidden = !(supabaseAccess && billingStatus.billing === "subscription");
   }
@@ -245,6 +259,8 @@
 
   function signInWithGitHub(planId) {
     if (planId) storeText(K.pendingPlan, planId);
+    var next = new URL(window.location.href).searchParams.get("returnTo");
+    storeText(K.authReturn, planId ? "" : window.NativizeWorkbench.migrationReturn(next, location.origin));
     try {
       throttleLocal(K.loginAttempts, 5, 15 * 60 * 1000, "Too many sign-in attempts. Please wait 15 minutes and try again.");
     } catch (err) {
@@ -253,7 +269,7 @@
     }
     return Billing.createPkce().then(function (pkce) {
       storeText(K.pkceVerifier, pkce.codeVerifier);
-      window.location.href = Billing.authorizeUrl(window.location.href.split("#")[0], {
+      window.location.href = Billing.authorizeUrl(window.NativizeWorkbench.authCallback(window.location.href), {
         codeChallenge: pkce.codeChallenge,
         codeChallengeMethod: pkce.codeChallengeMethod
       });
@@ -284,8 +300,7 @@
   }
 
   $("accountBtn").addEventListener("click", function () {
-    if (supabaseAccess) refreshBilling({ flash: true });
-    else signInWithGitHub();
+    refreshBilling({ flash: true });
   });
   $("checkoutBtn").addEventListener("click", function () {
     window.location.href = "/pricing/";
@@ -325,6 +340,7 @@
 
   function artifactDownloadFilename(artifact, state) {
     var n = String((artifact && artifact.name) || "").toLowerCase();
+    if (/^nativized (ios|android) signed$/.test(n)) return artifact.name + ".zip";
     if (n.indexOf("ios-simulator-preview") >= 0 || n.indexOf("nativized ios preview") >= 0) return "Nativized iOS Preview.zip";
     if (n.indexOf("ios-xcode-project") >= 0 || n.indexOf("nativized ios") >= 0) return "Nativized iOS.zip";
     if (n.indexOf("android") >= 0 || n.indexOf("nativized android") >= 0) return "Nativized Android.zip";
@@ -353,7 +369,7 @@
     if (!stripped.length) return;
     var status = $("licStatus");
     status.innerHTML = "Heads up - your plan did not include: <b>" + stripped.join(", ") +
-      "</b>. <a href='/pricing/'>Upgrade -></a>";
+      "</b>. <a href='/pricing/'>See plans</a>";
     status.className = "lic-status warn";
   }
 
@@ -376,147 +392,187 @@
     }
   }
 
-  /* ---------- Existing-kit detection (Update flow) ---------- */
-  var detectTimer, lastDetectKey = "";
-  function maybeDetect(state) {
-    var repo = (state.githubRepo || "").trim();
-    var token = (state.token || "").trim();
-    var key = repo + "|" + (token ? "t" : "");
-    if (!repo || !token || key === lastDetectKey) return;
-    lastDetectKey = key;
-    clearTimeout(detectTimer);
-    detectTimer = setTimeout(function () {
-      GitHub.detectKit(repo, token).then(function (d) {
-        var bar = $("detectBar");
-        if (d.hasKit) {
-          bar.hidden = false;
-          $("detectSub").textContent = (nativizedRepos.indexOf(repo) > -1 ? "" : "") +
-            "Rebuild with your latest changes without re-pushing the kit" + (d.hasRelease ? " (also re-uploads to stores)." : ".");
-          bar.dataset.repo = repo; bar.dataset.token = token;
-        } else { bar.hidden = true; }
-      }).catch(function () { $("detectBar").hidden = true; });
-    }, 600);
+  function signOut() {
+    supabaseAccess = supabaseRefresh = savedToken = "";
+    storeText(K.token, "");
+    storePersistentText(K.supabaseAccess, "");
+    storePersistentText(K.supabaseRefresh, "");
+    storeSession(K.billing, null);
+    setStatus("");
+    setBillingStatus(Billing.freeStatus({ apps_used: nativizedRepos.length }));
+    studio.connect();
   }
 
-  $("rebuildBtn").addEventListener("click", function () {
-    var bar = $("detectBar");
-    var repo = bar.dataset.repo, token = bar.dataset.token;
-    var btn = $("rebuildBtn");
-    if (!repo || !token) return;
-    btn.disabled = true; btn.textContent = "Rebuilding...";
-    refreshBillingStrict("rebuild an app")
-      .then(function () {
-        return GitHub.rebuild(repo, token, { onProgress: function (stage) { btn.textContent = "Build: " + stage + "..."; } });
-      })
-      .then(function (b) {
-        btn.textContent = b.conclusion === "success" ? "Rebuilt" : "Build " + (b.conclusion || "finished");
-        var status = $("licStatus");
-        status.innerHTML = "Rebuild " + (b.conclusion || "done") + " - <a href='" + b.runUrl + "' target='_blank' rel='noopener'>open the run -></a>";
-        status.className = "lic-status ok";
-      })
-      .catch(function (e) {
-        btn.textContent = "Just rebuild";
-        var status = $("licStatus"); status.textContent = "Rebuild failed: " + (e && e.message || e); status.className = "lic-status err";
-      })
-      .finally(function () { setTimeout(function () { btn.disabled = false; btn.textContent = "Just rebuild"; }, 2500); });
-  });
-
-  /* ---------- Mount the builder panel ---------- */
-  var initial = {
-    appName: savedCfg.appName || "",
-    appId: savedCfg.appId || "",
-    githubRepo: savedCfg.githubRepo || "",
-    webDir: savedCfg.webDir || "dist",
-    enablePush: savedCfg.enablePush === true,
-    token: savedToken,
-    signedIn: !!supabaseAccess,
-    planId: currentPlanId(),
-    permissions: Array.isArray(savedCfg.permissions) ? savedCfg.permissions : [],
-    socialAuth: savedCfg.socialAuth || {}
-  };
-
+  /* ---------- Native settings ---------- */
   function withPlan(state) { return Object.assign({}, state, { plan: currentPlanId() }); }
+  var currentNative = { permissions: savedCfg.permissions, socialAuth: savedCfg.socialAuth, enablePush: savedCfg.enablePush };
 
-  var panel = Panel.mount({
-    initial: initial,
-    authRequired: true,
-    openNow: true,
-    onChange: function (state) {
-      store(K.cfg, {
-        appName: state.appName, appId: state.appId, githubRepo: state.githubRepo,
-        webDir: state.webDir, enablePush: state.enablePush,
-        permissions: state.permissions || [], socialAuth: state.socialAuth || {}
-      });
-      storeText(K.token, state.token || "");
-      maybeDetect(state);
-    },
-    onSignIn: function () {
-      return signInWithGitHub();
-    },
-    onSignOut: function () {
-      supabaseAccess = "";
-      supabaseRefresh = "";
-      savedToken = "";
-      storeText(K.token, "");
-      storePersistentText(K.supabaseAccess, "");
-      storePersistentText(K.supabaseRefresh, "");
-      storeSession(K.billing, null);
-      setBillingStatus(Billing.freeStatus({ apps_used: nativizedRepos.length }));
-    },
-    onDownloadProject: function (state) {
-      return refreshBillingStrict("download the full project").then(function () {
-        var filename = sourceDownloadFilename(state);
-        return Billing.downloadProject(supabaseAccess, state.token, state.githubRepo, filename).then(function (blob) {
-          triggerDownload(blob, filename);
+  function mountPanel(native) {
+    native = native || {};
+    currentNative = native;
+    if (panel) panel.destroy();
+    panel = null;
+    panel = Panel.mount({
+      initial: {
+        token: savedToken,
+        signedIn: !!supabaseAccess,
+        planId: currentPlanId(),
+        enablePush: native.enablePush === true,
+        iosHeader: native.iosHeader === true,
+        hasIcon: native.icon === true,
+        permissions: Array.isArray(native.permissions) ? native.permissions : [],
+        socialAuth: native.socialAuth || {}
+      },
+      mountInto: $("studioMount"),
+      embedded: true,
+      authRequired: true,
+      openNow: true,
+      onChange: function (state) {
+        // Locked controls report empty values; keep the saved choices instead.
+        if (!panel || currentPlanId() === "free") return;
+        currentNative = { permissions: state.permissions, socialAuth: state.socialAuth, enablePush: state.enablePush, iosHeader: state.iosHeader, icon: !!state.appIcon || currentNative.icon === true };
+        if (studio) studio.nativeChanged(currentNative);
+        if (workbench) workbench.filesChanged();
+      },
+      onDownload: function () {
+        return refreshBillingStrict("download a native kit").then(function () {
+          var config = studio.config();
+          if (!config) throw new Error("Choose a repository first.");
+          var stripped = gatedNote(config);
+          var files = Kit.generateKit(withPlan(Object.assign(config, { buildBranch: "" })));
+          triggerDownload(Zip.toBlob(files), (Kit.slugify(config.appName) || "nativize") + "-native-kit.zip");
+          flashUpgrade(stripped);
         });
+      }
+    });
+    window.__nzStudio = panel;
+  }
+  mountPanel(currentNative);
+
+  /* ---------- Preview, project and releases ---------- */
+  workbench = window.NativizeWorkbench.mount({
+    planName: function () { return Plans.planById(currentPlanId()).name; },
+    generateFiles: function () {
+      var config = studio && studio.config();
+      return { usingSample: !config, files: Kit.generateKit(withPlan(config || Object.assign({}, panel.getState(), { appName: "Habitly", githubRepo: "example/habitly" }))) };
+    }
+  });
+  studio = window.NativizeStudio.mount({
+    kit: Kit, github: GitHub, release: Release,
+    token: function () { return savedToken; },
+    signedIn: function () { return !!supabaseAccess; },
+    signIn: function () { return signInWithGitHub(); },
+    signOut: signOut,
+    plan: function () { return Plans.planById(currentPlanId()); },
+    loadProjects: function () { return load(K.projects, {}); },
+    saveProjects: function (all) { store(K.projects, all); },
+    lastRepo: function () { return load(K.cfg, {}).githubRepo || ""; },
+    onProject: function (repo, draft) {
+      // Settings saved before projects were kept apart belong to the last repo used.
+      var native = draft.native || (repo === savedCfg.githubRepo && savedCfg.permissions ? savedCfg : {});
+      store(K.cfg, { githubRepo: repo });
+      mountPanel({ permissions: native.permissions, socialAuth: native.socialAuth, enablePush: native.enablePush, iosHeader: native.iosHeader, icon: native.icon });
+    },
+    restoreNative: function (native) { mountPanel(native); },
+    nativeState: function () {
+      var state = panel.getState();
+      return {
+        enablePush: state.enablePush, firebaseAndroidJson: state.firebaseAndroidJson, firebaseIosPlist: state.firebaseIosPlist, permissions: state.permissions,
+        socialAuth: state.socialAuth, appIcon: state.appIcon, appSplash: state.appSplash, iosHeader: state.iosHeader
+      };
+    },
+    nativeProblem: function () { return panel.problem(); },
+    generate: function (config) { return Kit.generateKit(withPlan(config)); },
+    onChange: function () { if (workbench) workbench.filesChanged(); },
+    showFiles: function () { workbench.showFiles(); },
+    startBuild: function (repo, release) {
+      return ensureCanPush(repo).then(function () {
+        return GitHub.commitRelease(repo, savedToken, release).then(function (result) { recordRepo(repo); return result; });
       });
     },
-    onDownload: function (state) {
-      return refreshBillingStrict("download a native kit").then(function () {
-        var stripped = gatedNote(state);
-        var files = Kit.generateKit(withPlan(state));
-        triggerDownload(Zip.toBlob(files), (Kit.slugify(state.appName) || "nativize") + "-native-kit.zip");
-        flashUpgrade(stripped);
+    authorizeRetry: function () { return refreshBillingStrict("rebuild an app"); },
+    saveSecrets: function (repo, secrets) {
+      return refreshBillingStrict("save store access").then(function () {
+        if (!Plans.planById(currentPlanId()).storeUpload) throw new Error("Store uploads need a paid plan.");
+        return GitHub.setSecrets(repo, savedToken, secrets);
       });
     },
-    onDownloadArtifact: function (artifact, state) {
-      var filename = artifactDownloadFilename(artifact, state);
+    downloadArtifact: function (artifact, appName) {
+      var state = { token: savedToken, appName: appName }, filename = artifactDownloadFilename(artifact, state);
       return refreshBillingStrict("download app files").then(function () {
         return Billing.downloadArtifact(supabaseAccess, state.token, artifact, filename);
-      }).then(function (blob) {
-        triggerDownload(blob, filename);
-      });
+      }).then(function (blob) { triggerDownload(blob, filename); });
     },
-    onPush: function (state, token, onProgress) {
-      var repo = state.githubRepo;
-      var stripped = gatedNote(state);
-      return ensureCanPush(repo).then(function () {
-        var files = Kit.generateKit(withPlan(state));
-        return GitHub.pushKit(repo, token, files, "Update Nativize kit for " + state.appName + " (Capacitor 8)")
-          .then(function (res) {
-            recordRepo(repo);
-            flashUpgrade(stripped);
-            var secrets = state.storeSecrets || {};
-            var wantStore = (state.iosUpload || state.androidUpload) && Object.keys(secrets).length;
-            if (!wantStore) return res;
-            return GitHub.setSecrets(repo, token, secrets).then(function (s) { res.secretsSet = s.set; res.releaseReady = true; return res; });
-          })
-          .then(function (res) {
-            var workflow = res.releaseReady ? "nativize-release.yml" : "nativize-build.yml";
-            return GitHub.buildAndWait(repo, token, workflow, { onProgress: onProgress })
-              .then(function (b) {
-                res.buildStarted = true; res.workflow = workflow; res.runId = b.runId;
-                res.runUrl = b.runUrl; res.conclusion = b.conclusion; res.artifacts = b.artifacts; return res;
-              })
-              .catch(function (e) {
-                res.buildStarted = false; res.buildStartError = (e && e.message) || String(e);
-                res.actionsUrl = "https://github.com/" + repo + "/actions"; return res;
-              });
-          });
+    downloadProject: function (repo, ref, appName) {
+      var state = { token: savedToken, githubRepo: repo, appName: appName, ref: ref };
+      return refreshBillingStrict("download the full project").then(function () {
+        var filename = sourceDownloadFilename(state);
+        return Billing.downloadProject(supabaseAccess, state.token, state.githubRepo, filename, { ref: state.ref }).then(function (blob) { triggerDownload(blob, filename); });
       });
     }
   });
-  window.__nzStudio = panel;
+
+  $("studioBackupForm").addEventListener("submit", function (event) {
+    event.preventDefault();
+    var status = $("studioBackupStatus");
+    try {
+      var files = window.NativizeProjectOperations.backupKit(this.elements.projectRef.value, this.elements.frequency.value);
+      triggerDownload(Zip.toBlob(files), "nativize-supabase-backup.zip");
+      status.textContent = "Backup kit downloaded. Follow the included setup guide before enabling the workflow.";
+    } catch (error) { status.textContent = error.message; }
+  });
+
+  var readiness = $("studioReadiness");
+  if (readiness && window.NativizeProjectChecks) readiness.onclick = async function () {
+    var button = this;
+    var state = studio.readiness();
+    var results = $("studioReadinessResults");
+    button.disabled = true; results.textContent = "Checking builder settings…";
+    var files = {};
+    var scanNote = "";
+    var token = loadText(K.token);
+    try {
+      if (state.githubRepo && token) {
+        var scan = await GitHub.inspectRepo(state.githubRepo, token, function (path) {
+          return /privacy|delete[-_]?(?:account|profile)|account[-_]?deletion/i.test(path) && window.NativizeProjectChecks.safeCandidate(path);
+        });
+        files = scan.files;
+        if (!scan.complete) scanNote = "Repository scan was partial.";
+      } else scanNote = "Repository was not scanned. Connect it to include repository hints.";
+    } catch (_e) { scanNote = "Could not scan your repository. Builder and manual checks are still shown."; }
+    results.replaceChildren();
+    window.NativizeProjectChecks.releaseChecks(state, files).forEach(function (check) {
+      var row = document.createElement("li"), title = document.createElement("strong"), message = document.createElement("span");
+      title.textContent = check.title + " · " + check.status;
+      message.textContent = check.explanation;
+      row.append(title, message); results.appendChild(row);
+    });
+    if (scanNote) { var note = document.createElement("li"); note.textContent = scanNote; results.appendChild(note); }
+    button.disabled = false;
+  };
+
+  var pushForm = $("studioPushTest");
+  if (pushForm) pushForm.onsubmit = async function (event) {
+    event.preventDefault();
+    var button = this.querySelector("button");
+    var status = $("studioPushStatus");
+    if (!supabaseAccess) { status.textContent = "Sign in with GitHub first."; return; }
+    if (!this.reportValidity()) return;
+    var form = this;
+    var data = Object.fromEntries(new FormData(form));
+    button.disabled = true; status.textContent = "Sending one test…";
+    try {
+      var result;
+      try { result = await Billing.sendPushTest(supabaseAccess, data); }
+      catch (err) { if (!shouldRefresh(err)) throw err; await renewSession(); result = await Billing.sendPushTest(supabaseAccess, data); }
+      if (!result.accepted) throw new Error("Firebase did not confirm acceptance.");
+      status.textContent = "Firebase accepted the test. Check the physical device to confirm delivery.";
+    } catch (e) { status.textContent = e.message; }
+    finally {
+      form.elements.googleToken.value = form.elements.deviceToken.value = "";
+      data.googleToken = data.deviceToken = ""; button.disabled = false;
+    }
+  };
 
   renderPlan();
 

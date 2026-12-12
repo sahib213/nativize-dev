@@ -1,3 +1,5 @@
+/migration/tools       /migration/tools/                301
+/migration/tools/      /migration/tools/index.html      200
 /migration/:id/secrets   /migration/project/index.html   200
 /migration/:id/commands  /migration/project/index.html   200
 /migration/:id/testing   /migration/project/index.html   200
