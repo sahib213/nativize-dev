@@ -57,6 +57,20 @@ test("deployment kit inventories function environment names and remains manual",
   assert.throws(() => Operations.deploymentKit(target, [{ name: "malicious; other" }]), /supported functions/);
 });
 
+test("Auth settings kit accepts explicit HTTPS URLs and generates a reviewed manual PATCH", () => {
+  const settings = Operations.authSettings("https://fixture.example", "https://fixture.example/callback\nhttps://fixture.example/callback");
+  assert.deepEqual(settings, { site_url: "https://fixture.example/", uri_allow_list: "https://fixture.example/callback" });
+  assert.throws(() => Operations.authSettings("", "https://fixture.example/**"), /without wildcards/);
+  assert.throws(() => Operations.authSettings("http://fixture.example", ""), /public HTTPS/);
+  const result = Operations.deploymentKit(target, [], settings);
+  assert.deepEqual(JSON.parse(result["nativize/auth-settings.json"]), settings);
+  const yaml = result[".github/workflows/nativize-deploy-functions.yml"];
+  assert.match(yaml, /on: workflow_dispatch/);
+  assert.match(yaml, /https:\/\/api\.supabase\.com\/v1\/projects\/[a-z]+\/config\/auth/);
+  const command = yaml.split("\n").slice(-4).join("\n");
+  assert.equal(spawnSync("bash", ["-n"], { input: command }).status, 0);
+});
+
 test("backups and selective restores generate valid shell and a completed snapshot boundary", () => {
   const files = Operations.backupKit(target, "weekly");
   assert.match(files[".github/workflows/nativize-backups.yml"], /17 5 \* \* 0/);

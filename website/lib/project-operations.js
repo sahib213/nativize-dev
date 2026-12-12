@@ -6,18 +6,43 @@
   var validRef = /^[a-z0-9]{18,24}$/;
   var lines = function (items) { return items.join("\n") + "\n"; };
 
-  function deploymentKit(ref, functions) {
+  function authSettings(site, redirects) {
+    if (!site && !redirects) return null;
+    function https(value, root) {
+      if (/[*\s]/.test(value)) throw new Error("Use explicit HTTPS URLs without wildcards.");
+      var url;
+      try { url = new URL(value); } catch (_e) { throw new Error("Enter a valid HTTPS site or redirect URL."); }
+      if (url.protocol !== "https:" || !url.hostname.includes(".") || url.username || url.password || url.hash || (root && url.search)) throw new Error("Use public HTTPS URLs without credentials or fragments.");
+      return url.href;
+    }
+    var result = {};
+    if (site) result.site_url = https(site.trim(), true);
+    if (redirects) {
+      var entries = redirects.split(/\s+/).filter(Boolean);
+      if (entries.length > 30 || redirects.length > 4000) throw new Error("Enter up to 30 redirect URLs.");
+      if (entries.length) result.uri_allow_list = Array.from(new Set(entries.map(function (url) { return https(url, false); }))).join(",");
+    }
+    return Object.keys(result).length ? result : null;
+  }
+
+  function deploymentKit(ref, functions, settings) {
     if (!validRef.test(ref)) throw new Error("Enter a destination Supabase project reference.");
     var names = functions.map(function (entry) { return entry.name; });
-    if (!names.length || names.some(function (name) { return !/^[a-z][a-z0-9_-]{0,62}$/.test(name); })) throw new Error("Select supported functions from your GitHub repository first.");
+    if ((!names.length && !settings) || names.some(function (name) { return !/^[a-z][a-z0-9_-]{0,62}$/.test(name); })) throw new Error("Scan for supported functions or enter destination Auth settings.");
     var workflow = lines([
       "name: Deploy selected Supabase functions", "on: workflow_dispatch", "permissions:", "  contents: read", "jobs:", "  deploy:",
       "    runs-on: ubuntu-latest", "    timeout-minutes: 20", "    environment: nativize-functions", "    steps:",
-      "      - uses: actions/checkout@v4", "      - uses: supabase/setup-cli@v1", "        with:", "          version: 2.109.1",
+      "      - uses: actions/checkout@v4"
+    ].concat(names.length ? ["      - uses: supabase/setup-cli@v1", "        with:", "          version: 2.109.1",
       "      - name: Deploy to the reviewed project", "        env:", "          SUPABASE_ACCESS_TOKEN: ${{ secrets.NATIVIZE_SUPABASE_ACCESS_TOKEN }}",
       "        run: |"
-    ].concat(names.map(function (name) { return "          supabase functions deploy " + name + " --project-ref " + ref + " --use-api"; })));
-    return {
+    ].concat(names.map(function (name) { return "          supabase functions deploy " + name + " --project-ref " + ref + " --use-api"; })) : []).concat(settings ? [
+      "      - name: Apply reviewed Auth URLs", "        env:", "          SUPABASE_ACCESS_TOKEN: ${{ secrets.NATIVIZE_SUPABASE_ACCESS_TOKEN }}", "        run: |",
+      "          curl --fail --silent --show-error --max-time 30 --output /dev/null --request PATCH",
+      "            --header \"Authorization: Bearer $SUPABASE_ACCESS_TOKEN\" --header 'Content-Type: application/json'",
+      "            --data-binary @nativize/auth-settings.json https://api.supabase.com/v1/projects/" + ref + "/config/auth"
+    ].map(function (line, i, all) { return i >= all.length - 3 && i < all.length - 1 ? line + " \\" : line; }) : []));
+    var files = {
       ".github/workflows/nativize-deploy-functions.yml": workflow,
       "NATIVIZE-SETTINGS.md": lines(["# Supabase function switch-over", "", "Destination: `" + ref + "`", "",
         "1. Create a GitHub environment named `nativize-functions` and add `NATIVIZE_SUPABASE_ACCESS_TOKEN` as an environment secret. Use a token scoped for function deployment to this destination.",
@@ -25,8 +50,10 @@
         .concat(functions.map(function (entry) { return "- `" + entry.name + "`: " + (entry.secrets.length ? entry.secrets.map(function (key) { return '`' + key + '`'; }).join(", ") : "No literal environment keys detected. Check shared modules and dynamic lookups."); }))
         .concat(["", "3. Confirm each function's JWT configuration in `supabase/config.toml`. Remove the temporary migration helper after the transfer.",
           "4. Review the workflow, merge it, and run it from GitHub Actions. Check function logs and test with a non-production request.",
-          "5. Copy provider settings manually: Auth Site URL and approved redirect URLs, identity provider credentials, Database Webhooks, scheduled jobs, and external payment/webhook destinations. Verify each with a test account."]))
+          settings ? "5. This workflow patches the explicitly provided Auth URLs. If you supplied redirect URLs, that list replaces the destination list. Review `nativize/auth-settings.json` and grant Auth configuration write permission for this destination. Recreate other provider settings, webhooks and scheduled jobs manually." : "5. Copy Auth URLs, identity provider settings, Database Webhooks, and scheduled jobs manually. Verify each with a test account."]))
     };
+    if (settings) files["nativize/auth-settings.json"] = JSON.stringify(settings, null, 2) + "\n";
+    return files;
   }
 
   function backupKit(ref, weekday) {
@@ -77,5 +104,5 @@
       "", "Only snapshots with a `COMPLETE` marker are accepted. A staging restore is the recovery test; an uploaded snapshot alone is not proof of recoverability."]);
     return { ".github/workflows/nativize-backups.yml": workflow, "nativize/backup.sh": script, "nativize/restore.sh": restore, "NATIVIZE-BACKUPS.md": guide };
   }
-  return { deploymentKit: deploymentKit, backupKit: backupKit };
+  return { authSettings: authSettings, deploymentKit: deploymentKit, backupKit: backupKit };
 });

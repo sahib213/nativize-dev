@@ -23,7 +23,10 @@
           <div class="mig-field"><label for="mtTarget">Destination project ref</label><input id="mtTarget" autocomplete="off" maxlength="24" /></div></div>
         <div class="mig-actions"><button class="btn btn-primary" id="mtScan" type="button">Scan repository</button><button class="btn btn-glass" id="mtDraft" type="button" disabled>Create draft pull request</button></div>
         <p class="mig-muted" id="mtStatus" role="status"></p><ul id="mtResult" class="mig-tool-results"></ul>
-        <div class="mig-feature"><h3>Functions and settings</h3><p>Scan the repository, then download a GitHub workflow for the detected Edge Functions and a checklist for secrets, login redirects and webhooks.</p><button class="btn btn-glass" id="mtFunctions" type="button" disabled>Download deployment kit</button></div>
+        <div class="mig-feature"><h3>Functions and settings</h3><p>Download a manual GitHub workflow to deploy detected Edge Functions and optionally apply the reviewed Auth URLs to the destination.</p>
+          <details><summary>Include destination Auth URLs</summary><div class="mig-field"><label for="mtSiteUrl">Auth site URL (optional)</label><input id="mtSiteUrl" type="url" autocomplete="off" maxlength="500" placeholder="https://your-app.example/" /></div>
+            <div class="mig-field"><label for="mtRedirects">Approved redirects (one per line)</label><textarea id="mtRedirects" rows="3" maxlength="4000" placeholder="https://your-app.example/auth/callback"></textarea></div><p>Leave redirects blank to preserve the existing list. Entering URLs replaces the destination list when you run the workflow.</p></details>
+          <button class="btn btn-glass" id="mtFunctions" type="button">Download deployment kit</button><p class="mig-muted" id="mtFunctionStatus" role="status"></p></div>
       </section>
       <section class="mig-sheet mig-wide">
         <h2>Scheduled backups</h2><p class="lead">Create a GitHub Actions workflow that saves the public database schema and storage files to your private AWS bucket. The kit includes commands to inspect a snapshot and recover a table or file.</p>
@@ -36,7 +39,7 @@
   <script src="/lib/github.js?v=20261212-features"></script>
   <script src="/lib/zip.js"></script>
   <script src="/lib/project-checks.js?v=20261212-features"></script>
-  <script src="/lib/project-operations.js?v=20261212-features"></script>
-  <script src="/lib/migration-tools.js?v=20261212-features"></script>
+  <script src="/lib/project-operations.js?v=20261212-verified"></script>
+  <script src="/lib/migration-tools.js?v=20261212-verified"></script>
 </body>
 </html>

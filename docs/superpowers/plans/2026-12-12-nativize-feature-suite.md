@@ -14,7 +14,7 @@
 
 ## Migration
 
-- [x] Add read-only inventory and paginated verification in `migration-run/index.ts` and `migration-helper-code.js`. Put preflight on review and verification before credential cleanup.
+- [x] Add read-only inventory and paginated verification in `migration-run/runner.ts` and `migration-helper-code.js`. Put preflight on review and verification before credential cleanup.
 - [x] Add a service-only leased queue with encrypted credentials, bounded retry, expiry, and terminal cleanup. Reuse phase actions and route progress and cancellation through the existing paid project. Verify with isolated SQL and worker fixtures before hosting.
 - [x] Add a controlled final sweep and explicit schema-only sandbox mode. Verify that the sandbox never requests auth, table rows or storage objects. Final sync orders foreign-key dependencies and never mirrors source deletions.
 

@@ -76,7 +76,7 @@
     "    if (action === \"inventory\") {",
     "      const tables = await sql`select c.relname as name, c.relrowsecurity as rls, (c.relkind='p' or c.relispartition) as partitioned, exists(select 1 from pg_index i where i.indrelid=c.oid and i.indisprimary) as has_pk, (select count(*)::int from pg_policy p where p.polrelid=c.oid) as policies from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p') order by c.relname limit 2001`;",
     "      const extensions = await sql`select extname as name from pg_extension order by extname`;",
-    "      const buckets = await sql`select b.id, b.public, count(o.name)::int as objects from storage.buckets b left join storage.objects o on o.bucket_id=b.id group by b.id order by b.id limit 2001`;",
+    "      const buckets = await sql`select b.id, b.public, b.file_size_limit::text as file_size_limit, b.allowed_mime_types, count(o.name)::int as objects, max(case when o.metadata->>'size' ~ '^[0-9]{1,18}$' then (o.metadata->>'size')::bigint end)::text as largest from storage.buckets b left join storage.objects o on o.bucket_id=b.id group by b.id order by b.id limit 2001`;",
     "      const [counts] = await sql`select (select count(*)::int from auth.users) as users, (select count(*)::int from storage.objects where case when metadata->>'size' ~ '^[0-9]{1,18}$' then (metadata->>'size')::bigint > ${Math.max(0, Number(body.maxBytes) || 0)} else false end) as oversized`;",
     "      return json({ tables, extensions, buckets, ...counts });",
     "    }",

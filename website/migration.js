@@ -284,7 +284,7 @@
       '<div class="mig-field"><label for="tgConn">Database connection string</label><p class="mig-field-help" id="tgConnHelp">In Supabase, open Connect and choose Direct connection or Session pooler.</p>' +
         '<textarea id="tgConn" aria-describedby="tgConnHelp" spellcheck="false" autocomplete="off" placeholder="postgresql://postgres:[YOUR-PASSWORD]@db.YOUR-REF.supabase.co:5432/postgres">' + esc(creds.targetConn) + '</textarea>' +
         (derived ? '<div class="mig-note ok" style="margin:8px 0 0">✓ Project detected: <b>' + esc(derived.ref) + '</b></div>' : '') + '</div>' +
-      (!resume && !draft.projectId ? '<label class="mig-check"><input type="checkbox" id="migrationSandbox"' + (draft.schemaOnly ? ' checked' : '') + '><span><b>Rehearse in an empty sandbox</b><small>Copy schema and policies only. Use synthetic test fixtures in the sandbox. Production rows, auth and files stay behind.</small></span></label>' : '') + keyField +
+      (!resume && !draft.projectId ? '<label class="mig-check"><input type="checkbox" id="migrationSandbox"' + (draft.schemaOnly ? ' checked' : '') + '><span><b>Rehearse in an empty sandbox</b><small>Copy schema and policies. Download synthetic test data when the rehearsal finishes. Production rows, auth and files stay behind.</small></span></label>' : '') + keyField +
       (resume ? '' : '<label class="mig-check"><input type="checkbox" id="tgBlank"' + (draft.targetEmpty !== null ? " checked" : "") + '><span>I confirm this is a <b>fresh / empty</b> Supabase project.</span></label>') +
       (draft.targetEmpty === false ? note("warn", "⚠ The target already has tables in <code class=\"inline\">public</code>. You can continue — existing rows aren’t overwritten (insert-if-absent).") : "") +
       safePanel() +
@@ -382,12 +382,21 @@
       (err ? note("err", esc(err)) : "") + stats +
       (draft.targetEmpty === false ? note("warn", "Target isn’t empty — existing data is kept; only missing rows and tables are added.") : "") +
       note("ok", draft.schemaOnly ? "Sandbox rehearsal: copies schema and policies only. This uses your existing Max access or one migration credit." : "Copies your <b>database schema &amp; rows</b>, <b>auth users with password hashes</b>, <b>storage files &amp; buckets</b>, and row-level-security policies.") +
-      '<div class="mig-feature"><h3>Preflight check</h3><p>Check extension availability, supported tables and oversized storage files. Check project quotas separately in Supabase.</p><button type="button" class="btn btn-glass" id="rvPreflight">Run preflight</button><div id="preflightResult" role="status">' + preflightHtml() + '</div></div>' +
+      '<div class="mig-feature"><h3>Preflight check</h3><p>Check extension availability, supported tables and known storage limits.</p>' +
+      (!draft.schemaOnly && s.buckets ? '<div class="mig-field"><label for="rvStorageLimit">Destination global upload limit (MiB) <span class="hint">Optional</span></label><input type="number" min="1" max="500000" step="any" id="rvStorageLimit" value="' + esc(draft.storageLimitMiB || '') + '" placeholder="From Supabase Storage Settings"></div>' : '') +
+      '<button type="button" class="btn btn-glass" id="rvPreflight">Run preflight</button><div id="preflightResult" role="status">' + preflightHtml() + '</div></div>' +
       (jobCapability && jobCapability.available && !draft.checkpoint && (!preflight || !preflight.unsafeRetry || draft.schemaOnly) ? '<label class="mig-check"><input type="checkbox" id="rvBackground"' + (draft.background ? ' checked' : '') + '><span><b>Run in the background</b><small>Close this tab after the job starts. Encrypted credentials are cleared when the job ends or expires after 24 hours.</small></span></label>' + (jobCapability.emailAvailable ? '<label class="mig-check"><input type="checkbox" id="rvNotify"' + (draft.notify ? ' checked' : '') + '><span>Email me when the job finishes or needs attention</span></label>' : '') : '') +
       (draft.projectId ? '' : '<div class="mig-field"><label for="migrationName">Migration name <span class="hint">Optional</span></label><input id="migrationName" maxlength="120" placeholder="' + sourceLabel() + ' to Supabase" value="' + esc(draft.name || '') + '"></div>') +
       '<div class="mig-review-action">' + gate + '</div>' +
       '<div class="mig-actions"><button class="btn btn-ghost" id="rvBack">← Back</button><span class="spacer"></span></div></div>';
     root.innerHTML = head() + progress(2) + body;
+    var limit = root.querySelector("#rvStorageLimit");
+    if (limit) limit.oninput = function () {
+      draft.storageLimitMiB = this.validity.valid ? this.value : "";
+      preflight = null; save();
+      document.getElementById("preflightResult").textContent = "Run preflight again to check this limit.";
+      var start = root.querySelector("#rvStart"); if (start) start.disabled = false;
+    };
     var background = root.querySelector("#rvBackground");
     if (background) background.onchange = function () { draft.background = this.checked; save(); };
     var notify = root.querySelector("#rvNotify");
@@ -501,7 +510,7 @@
   }
 
   function step4Payload(extra) {
-    return Object.assign({ projectId: draft.projectId, helperUrl: draft.helperUrl, helperKey: draft.accessKey, targetConn: creds.targetConn, targetKey: creds.targetKey, targetUrl: draft.targetUrl, schemaOnly: !!draft.schemaOnly }, extra || {});
+    return Object.assign({ projectId: draft.projectId, helperUrl: draft.helperUrl, helperKey: draft.accessKey, targetConn: creds.targetConn, targetKey: creds.targetKey, targetUrl: draft.targetUrl, schemaOnly: !!draft.schemaOnly, storageLimitMiB: draft.storageLimitMiB }, extra || {});
   }
   function setPhase(i, status, detail) {
     runState.phases[i].status = status;
@@ -772,12 +781,24 @@
       (message ? note("warn", esc(message)) : '') + verificationHtml(verification) +
       '<p class="mig-muted">' + (draft.schemaOnly ? 'Verification checks table presence and policy settings in the sandbox.' : 'Verification checks counts, file names and sizes, and policy counts. Test real sign-in, private file access and app flows separately.') + '</p>' +
       '<div class="mig-actions"><button type="button" class="btn btn-glass" id="verifyTransfer">Run verification</button>' +
+      (draft.schemaOnly ? '<button type="button" class="btn btn-glass" id="sandboxFixtures">Download synthetic data</button>' : '') +
       (!draft.schemaOnly && draft.targetEmpty === true ? '<button type="button" class="btn btn-glass" id="finalSync">Run final sync</button>' : '') +
       '<span class="spacer"></span><button type="button" class="btn btn-primary" id="verifyFinish">' + (verification ? 'Finish and clear access' : 'Finish without verification') + '</button></div>' +
       '<p id="verifyStatus" role="status" class="mig-muted"></p></div>';
-    var finish = document.getElementById("verifyFinish"), verifyButton = document.getElementById("verifyTransfer"), syncButton = root.querySelector("#finalSync");
-    function lock(locked) { finish.disabled = verifyButton.disabled = locked; if (syncButton) syncButton.disabled = locked; }
+    var finish = document.getElementById("verifyFinish"), verifyButton = document.getElementById("verifyTransfer"), syncButton = root.querySelector("#finalSync"), fixtures = root.querySelector("#sandboxFixtures");
+    function lock(locked) { finish.disabled = verifyButton.disabled = locked; if (syncButton) syncButton.disabled = locked; if (fixtures) fixtures.disabled = locked; }
     finish.onclick = function () { lock(true); finishMigration(); };
+    if (fixtures) fixtures.onclick = async function () {
+      lock(true);
+      var status = document.getElementById("verifyStatus"); status.textContent = "Inspecting the sandbox schema…";
+      try {
+        var result = await api("runMigrationStep", [step4Payload({ phase: "sandbox_fixtures", fixtureCount: 5 })]);
+        if (!result.seeded || typeof result.sql !== "string") { status.textContent = "No compatible tables for starter fixtures. Add synthetic rows manually to your sandbox."; return; }
+        downloadText("nativize-sandbox-fixtures.sql", result.sql);
+        status.textContent = "Synthetic SQL downloaded for " + result.seeded + " tables. Review and run it in the sandbox only." + (result.skipped.length ? " Skipped tables with custom types or constraints: " + result.skipped.slice(0, 10).join(", ") + "." : "") + (result.limited ? " Generation is limited to the first 100 tables." : "");
+      } catch (e) { status.textContent = "Could not generate synthetic data: " + e.message; }
+      finally { lock(false); }
+    };
     verifyButton.onclick = async function () {
       if (verificationBusy || finalSyncBusy) return;
       verificationBusy = true; lock(true); verification = null;
@@ -837,10 +858,14 @@
     report.failedFiles.forEach(function (file) { lines.push(file.bucket_id + "/" + file.name + " — " + file.reason); });
     lines.push("", "Other notes:", ...report.warnings, "", "Before switching: test logins, database access and storage, reconfigure auth providers, and redeploy edge functions.");
     if (proof) lines.push("", "Verification issues: " + proof.issues + (proof.incomplete ? " (incomplete)" : ""), ...proof.rows.map(function (row) { return row.name + " — " + row.issues.join("; "); }));
-    var url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain" }));
+    downloadText("nativize-migration-report.txt", lines.join("\n"));
+  }
+
+  function downloadText(name, contents) {
+    var url = URL.createObjectURL(new Blob([contents], { type: "text/plain" }));
     var link = document.createElement("a");
     link.href = url;
-    link.download = "nativize-migration-report.txt";
+    link.download = name;
     link.click();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }

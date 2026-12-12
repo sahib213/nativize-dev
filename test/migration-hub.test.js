@@ -101,7 +101,7 @@ test("Migration routes, entitlement SQL, and checkout credit flow are wired", ()
   const sql = source("supabase/migrations/202607100001_migration_hub.sql");
   const webhook = source("supabase/functions/stripe-webhook/index.ts");
   const checkout = source("supabase/functions/create-checkout-session/index.ts");
-  const runner = source("supabase/functions/migration-run/index.ts");
+  const runner = source("supabase/functions/migration-run/runner.ts");
   const rateLimit = source("supabase/migrations/202607100002_raise_migration_rate_limit_ceiling.sql");
   const wizard = source("website/migration.js");
   assert.match(sql, /create_migration_project/);

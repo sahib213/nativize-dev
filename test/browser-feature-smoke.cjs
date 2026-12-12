@@ -28,6 +28,7 @@ async function main() {
       if (input.phase === "preflight") return fulfill({ ok: true, issues: [{ level: "warn", text: "One file needs a separate transfer." }] });
       if (input.phase === "schema") return fulfill({ ok: true, applied: 1, tableNames: ["widgets"] });
       if (input.phase === "finalize") return fulfill({ ok: true, applied: 1 });
+      if (input.phase === "sandbox_fixtures") return fulfill({ ok: true, seeded: 1, skipped: [], sql: "select 1;" });
       if (input.phase === "verify") return fulfill(input.cursor.section === "inventory" ? { tables: [{ name: "widgets" }], buckets: [], rows: [] } : { done: true, issueCount: 1, rows: [{ name: "widgets", issues: ["Policy counts differ"] }] });
     }
     if (url.pathname.endsWith("/push-test")) {
@@ -57,9 +58,12 @@ async function main() {
     await page.getByRole("button", { name: "Start migration" }).click();
     await page.getByRole("button", { name: "Run verification" }).click();
     await page.getByText("Policy counts differ").waitFor();
+    const sandboxDownload = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download synthetic data" }).click();
+    assert.equal((await sandboxDownload).suggestedFilename(), "nativize-sandbox-fixtures.sql");
     await page.getByRole("button", { name: "Finish and clear access" }).click();
     await page.getByRole("heading", { name: "Sandbox rehearsal complete" }).waitFor();
-    assert.deepEqual(phases, ["background_available", "test", "preflight", "schema", "finalize", "verify", "verify"]);
+    assert.deepEqual(phases, ["background_available", "test", "preflight", "schema", "finalize", "verify", "verify", "sandbox_fixtures"]);
     assert.equal(await page.evaluate(() => sessionStorage.getItem("nz_migration_draft_v2")), null);
     await page.getByRole("link", { name: "Switch-over tools" }).click();
     await page.getByRole("heading", { name: "Scheduled backups" }).waitFor();
@@ -67,6 +71,12 @@ async function main() {
     await page.waitForFunction(ref => document.getElementById("mtSource")?.value === ref, source, { timeout: 3000 });
     assert.equal(await page.getByLabel("Source project ref").inputValue(), source);
     assert.equal(await page.getByLabel("Destination project ref").inputValue(), target);
+    await page.getByText("Include destination Auth URLs").click();
+    await page.getByLabel("Auth site URL (optional)").fill("https://fixture.example");
+    await page.getByLabel("Approved redirects (one per line)").fill("https://fixture.example/callback");
+    const authDownload = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download deployment kit" }).click();
+    assert.equal((await authDownload).suggestedFilename(), "nativize-supabase-functions.zip");
     await page.getByLabel("Project to back up").fill(target);
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download backup kit" }).click();

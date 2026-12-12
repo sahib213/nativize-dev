@@ -22,7 +22,7 @@
   $("mtSignIn").hidden = !!token();
   function reset() {
     snapshot = plan = scanInputs = null; functions = [];
-    $("mtDraft").disabled = $("mtFunctions").disabled = true;
+    $("mtDraft").disabled = true;
     $("mtResult").replaceChildren();
   }
   ["mtRepo", "mtSource", "mtTarget"].forEach(function (id) { $(id).addEventListener("input", reset); });
@@ -36,7 +36,6 @@
       if (fields.join("|") !== inputs().join("|")) return;
       scanInputs = fields; snapshot = next;
       functions = checks.functionInventory(snapshot.files).filter(function (entry) { return entry.name !== "migrate-helper"; });
-      $("mtFunctions").disabled = !functions.length;
       plan = fields[1] && fields[2] ? checks.switchPlan(snapshot.files, fields[1], fields[2]) : null;
       var list = $("mtResult");
       (plan ? plan.locations.slice(0, 100) : []).forEach(function (item) {
@@ -61,8 +60,12 @@
     } catch (e) { status(e.message); button.disabled = false; }
   };
   $("mtFunctions").onclick = function () {
-    try { safeDownload("nativize-supabase-functions.zip", ops.deploymentKit(inputs()[2], functions)); }
-    catch (e) { status(e.message); }
+    var output = $("mtFunctionStatus");
+    try {
+      var settings = ops.authSettings($("mtSiteUrl").value, $("mtRedirects").value);
+      safeDownload("nativize-supabase-functions.zip", ops.deploymentKit(inputs()[2], functions, settings));
+      output.textContent = "Deployment kit downloaded. Review its instructions before making changes to the destination.";
+    } catch (e) { output.textContent = e.message; }
   };
   $("mtBackup").onclick = function () {
     try { safeDownload("nativize-supabase-backup.zip", ops.backupKit($("mtBackupRef").value.trim(), $("mtFrequency").value)); $("mtBackupStatus").textContent = "Backup kit downloaded. Review the setup guide before merging the workflow."; }
