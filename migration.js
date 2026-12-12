@@ -71,10 +71,10 @@
     return state;
   }
   function forgetCompletedMigrationInfo() {
-    completedMigration = { projectId: draft.projectId, source: draft.source, report: runState };
+    completedMigration = { projectId: draft.projectId, source: draft.source, sourceProvider: sourceProvider(), report: runState };
     creds = { targetConn: "", targetKey: "" };
     runState = null;
-    draft = { step: 4, accessKey: "", helperUrl: "", targetUrl: "", source: completedMigration.source, targetEmpty: null, projectId: completedMigration.projectId };
+    draft = { step: 4, accessKey: "", helperUrl: "", targetUrl: "", source: completedMigration.source, sourceProvider: completedMigration.sourceProvider, targetEmpty: null, projectId: completedMigration.projectId };
     try { sessionStorage.removeItem(K.draft); } catch (_e) {}
   }
   function toast(msg) { var o = document.querySelector(".mig-toast"); if (o) o.remove(); var e = document.createElement("div"); e.className = "mig-toast"; e.textContent = msg; document.body.appendChild(e); setTimeout(function () { e.remove(); }, 2400); }
@@ -84,7 +84,15 @@
   function saveTokens(t) { accessToken = t.accessToken || ""; refreshToken = t.refreshToken || refreshToken; persistentSet(SESSION.access, accessToken); persistentSet(SESSION.refresh, refreshToken); }
   function renew() { return Billing.refreshSession(refreshToken).then(function (t) { saveTokens(t); return t; }); }
   function api(method, args) { args = args || []; return Billing[method].apply(Billing, [accessToken].concat(args)).catch(function (err) { if (!refreshToken || !err || (err.status !== 401 && err.status !== 403)) throw err; return renew().then(function () { return Billing[method].apply(Billing, [accessToken].concat(args)); }); }); }
-  function signIn(pending) { if (pending) sessionStorage.setItem(K.pending, pending); return Billing.createPkce().then(function (p) { sessionStorage.setItem(K.verifier, p.codeVerifier); location.href = Billing.authorizeUrl(location.href.split("#")[0], { codeChallenge: p.codeChallenge, codeChallengeMethod: p.codeChallengeMethod }); }); }
+  function signIn(pending) {
+    if (pending) sessionStorage.setItem(K.pending, pending);
+    var returnUrl = new URL(location.href.split("#")[0]);
+    if (root.dataset.view === "wizard") returnUrl.searchParams.delete("source");
+    return Billing.createPkce().then(function (p) {
+      sessionStorage.setItem(K.verifier, p.codeVerifier);
+      location.href = Billing.authorizeUrl(returnUrl.toString(), { codeChallenge: p.codeChallenge, codeChallengeMethod: p.codeChallengeMethod });
+    });
+  }
   function clearAuthParams() { var u = new URL(location.href); var ch = !!u.hash; u.hash = ""; ["code", "access_token", "refresh_token", "provider_token", "expires_at", "expires_in", "token_type", "state", "error", "error_description"].forEach(function (k) { if (u.searchParams.has(k)) { u.searchParams.delete(k); ch = true; } }); if (ch) history.replaceState(null, "", u.pathname + (u.search || "")); }
   function handleAuth() { var t = Billing.parseAuthTokens(location.href); if (t.error) { clearAuthParams(); return Promise.reject(new Error(t.error)); } if (!t.code) return Promise.resolve(); var v = sessionStorage.getItem(K.verifier) || ""; if (!v) { clearAuthParams(); return Promise.reject(new Error("Sign-in check failed. Start again.")); } return Billing.exchangeCodeForSession(t.code, v).then(function (s) { sessionStorage.removeItem(K.verifier); if (!s.accessToken) throw new Error("Sign-in did not return a session."); saveTokens(s); clearAuthParams(); }); }
   function currentUrl(params) { var u = new URL(location.href); u.hash = ""; u.search = ""; Object.keys(params || {}).forEach(function (k) { u.searchParams.set(k, params[k]); }); return u.toString(); }
@@ -118,7 +126,7 @@
   var STEPS = ["Source", "Destination", "Review", "Transfer", "Results"];
   function head(sub) {
     return '<div class="mig-top"><div class="mig-title"><a class="mig-back" href="/migration/">Nativize Migration</a>' +
-      '<h1>' + (root.dataset.view === "project" ? 'Migration history' : 'Lovable Cloud to Supabase') + '</h1>' +
+      '<h1>' + (root.dataset.view === "project" ? 'Migration history' : sourceLabel() + ' to Supabase') + '</h1>' +
       (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div><nav class="mig-top-links" aria-label="Migration navigation">' +
       (root.dataset.view === "project" ? '<a href="/migration/new/">Migration wizard</a>' : '<a href="/migration/project/">Migration history</a>') +
       '<a href="/lovable-to-supabase/">Guide</a></nav></div>';
@@ -134,9 +142,23 @@
     supabase: '<img src="/assets/supabase-logo.svg" alt="" />',
     lovable: '<img src="/assets/lovable-logo.svg" alt="" />'
   };
+  function sourceProvider() { return draft.sourceProvider === "supabase-src" ? "supabase-src" : "lovable"; }
+  function sourceLabel() { return sourceProvider() === "supabase-src" ? "Supabase" : "Lovable Cloud"; }
+  function helperProjectRef(raw) {
+    try {
+      var url = new URL(raw);
+      if (url.protocol !== "https:" || url.port || url.username || url.password || url.search || url.hash) return "";
+      var dedicated = url.hostname.match(/^([a-z0-9]+)\.functions\.supabase\.co$/);
+      var standard = url.hostname.match(/^([a-z0-9]+)\.supabase\.co$/);
+      if (dedicated && /^\/migrate-helper\/?$/.test(url.pathname)) return dedicated[1];
+      if (standard && /^\/functions\/v1\/migrate-helper\/?$/.test(url.pathname)) return standard[1];
+    } catch (_e) { /* malformed URL */ }
+    return "";
+  }
+  function sameSourceProject(destination) { return helperProjectRef(draft.helperUrl) === destination.ref; }
   function transferRoute() {
     return '<div class="mig-route" aria-label="Migration route">' +
-      '<div class="mig-route-stop"><span class="mig-route-icon">' + LOGO.lovable + '</span><div><small>Source</small><strong>Lovable Cloud</strong></div></div>' +
+      '<div class="mig-route-stop"><span class="mig-route-icon">' + (sourceProvider() === "supabase-src" ? LOGO.supabase : LOGO.lovable) + '</span><div><small>Supported sources</small><strong>Lovable Cloud or Supabase</strong></div></div>' +
       '<div class="mig-route-line" aria-hidden="true"></div>' +
       '<div class="mig-route-stop"><span class="mig-route-icon">' + LOGO.supabase + '</span><div><small>Destination</small><strong>Your Supabase project</strong></div></div></div>';
   }
@@ -157,33 +179,42 @@
       rows.map(function (r) { return '<div class="safe-row"><div class="ic">' + r[0] + '</div><div><b>' + r[1] + '</b><p>' + r[2] + '</p></div></div>'; }).join("") + "</div></details>";
   }
 
-  /* ---------- Step 0: Connect Lovable ---------- */
+  /* ---------- Step 0: Connect the source ---------- */
   function renderConnect(err) {
+    var isSupabase = sourceProvider() === "supabase-src";
     var hasKey = !!draft.accessKey;
     var code = hasKey ? Helper.helperCode(draft.accessKey) : "";
     var pinged = draft.source && (draft.source.connected || draft.source.tables || draft.source.users || draft.source.buckets);
     // Step 2 content: generate the unique key on the spot, then reveal the code.
     var codeStep = hasKey
-      ? '<p>In Lovable, open <b>Cloud / Edge Functions / migrate-helper</b>. Replace the code and save.</p>' +
+      ? '<p>' + (isSupabase ? 'Replace the editor contents with this helper code.' : 'In Lovable, open <b>Cloud / Edge Functions / migrate-helper</b>. Replace the code and save.') + '</p>' +
         '<div class="mig-code-actions"><button class="btn btn-glass" data-copy-code>Copy helper code</button><button class="btn btn-ghost" id="mhRegen">New key</button></div>' +
         '<details class="mig-reveal"><summary>Preview helper code <span class="chev" aria-hidden="true">›</span></summary><div class="mig-code"><pre>' + esc(code) + '</pre></div></details>'
       : '<button class="btn btn-primary" id="mhGen">Generate helper code</button>';
     var nextAction = '<button class="btn btn-primary" id="mhNext"' + (pinged ? "" : " hidden") + '>Continue to Supabase</button>' +
       '<button class="btn btn-primary" id="mhTest"' + (pinged ? " hidden" : "") + (hasKey ? "" : " disabled") + '>Test helper</button>';
     var body = '<div class="mig-sheet">' +
-      '<h2>Connect your Lovable project</h2>' +
+      '<h2>Connect your ' + (isSupabase ? 'source Supabase project' : 'Lovable project') + '</h2>' +
       '<p class="lead">Add a temporary helper to copy your data. The helper has read-only access.</p>' +
-      connCard("lovable", "Lovable Cloud", pinged ? num(draft.source.tables) + " tables · " + num(draft.source.users) + " users · " + num(draft.source.objects) + " files" : "Read-only source", pinged) +
+      (draft.projectId ? '' : '<div class="mig-field"><label for="migrationSource">Source platform</label><select id="migrationSource"><option value="lovable"' + (isSupabase ? '' : ' selected') + '>Lovable Cloud</option><option value="supabase-src"' + (isSupabase ? ' selected' : '') + '>Supabase project</option></select></div>') +
+      connCard(isSupabase ? "supabase" : "lovable", sourceLabel(), pinged ? num(draft.source.tables) + " tables · " + num(draft.source.users) + " users · " + num(draft.source.objects) + " files" : "Read-only source", pinged) +
       (err ? note("err", esc(err)) : "") +
       '<div class="mig-steps">' +
-        step("1", "Create the helper", 'Tell Lovable: <code class="inline">Create an empty edge function called migrate-helper</code>.') +
+        step("1", "Create the helper", isSupabase ? 'Open <b>Edge Functions</b> in your source Supabase dashboard. Choose <b>Deploy a new function / Via Editor</b> and name it <code class="inline">migrate-helper</code>.' : 'Tell Lovable: <code class="inline">Create an empty edge function called migrate-helper</code>.') +
         step("2", "Add your helper code", codeStep) +
-        step("3", "Deploy and connect", '<p>Tell Lovable: <code class="inline">Deploy migrate-helper with verify_jwt = false</code> Then copy its function URL.</p>' +
+        step("3", "Deploy and connect", (isSupabase ? '<p>Deploy, open the function’s <b>Details</b> tab, and turn off <b>Verify JWT</b> for this helper. The generated key protects access. Copy the function URL.</p>' : '<p>Tell Lovable: <code class="inline">Deploy migrate-helper with verify_jwt = false</code> Then copy its function URL.</p>') +
           '<div class="mig-field"><label for="mhUrl">Helper URL</label><input type="url" id="mhUrl" placeholder="https://YOUR-REF.functions.supabase.co/migrate-helper" value="' + esc(draft.helperUrl) + '"' + (hasKey ? "" : " disabled") + '></div>') +
       '</div>' +
       safePanel() +
       '<div class="mig-actions"><a class="btn btn-ghost" href="/migration/">Cancel</a><span class="spacer"></span>' + nextAction + '</div></div>';
     root.innerHTML = head() + progress(0) + body;
+    var source = document.getElementById("migrationSource");
+    if (source) source.onchange = function () {
+      draft.sourceProvider = this.value;
+      draft.accessKey = ""; draft.helperUrl = ""; draft.source = null;
+      draft.targetUrl = ""; draft.targetEmpty = null; creds = { targetConn: "", targetKey: "" };
+      save(); render(); document.getElementById("migrationSource").focus();
+    };
     var gen = document.getElementById("mhGen"); if (gen) gen.onclick = function () { draft.accessKey = Helper.randomKey(); save(); render(); toast("Your unique helper code is ready"); };
     var regen = document.getElementById("mhRegen"); if (regen) regen.onclick = function () { if (!confirm("Generate a new key? You'll need to paste and redeploy the helper code again.")) return; draft.accessKey = Helper.randomKey(); draft.source = { tables: 0, users: 0, buckets: 0, objects: 0 }; save(); render(); };
     var cp = document.querySelector("[data-copy-code]"); if (cp) cp.onclick = function () { navigator.clipboard.writeText(code).then(function () { toast("Helper code copied"); }).catch(function () { root.querySelector(".mig-reveal").open = true; toast("Copy the code from the preview"); }); };
@@ -192,27 +223,29 @@
       document.getElementById("mhNext").hidden = true;
       document.getElementById("mhTest").hidden = false;
     };
-    var testEl = document.getElementById("mhTest"); if (testEl) testEl.onclick = testLovable;
+    var testEl = document.getElementById("mhTest"); if (testEl) testEl.onclick = testSource;
     var nextEl = document.getElementById("mhNext"); if (nextEl) nextEl.onclick = function () { draft.step = 1; save(); render(); };
   }
   function step(n, title, body) { return '<div class="mig-step"><div class="n">' + n + '</div><div class="body"><h4>' + esc(title) + '</h4><div class="body-copy">' + body + "</div></div></div>"; }
 
   // Ping the helper directly from the browser (it is CORS-enabled + key-gated).
-  function testLovable() {
+  function testSource() {
     if (!draft.accessKey) { renderConnect("Generate your helper code first (Step 2)."); return; }
     var btn = document.getElementById("mhTest");
     var url = (document.getElementById("mhUrl").value || "").trim();
-    if (!/^https:\/\/.+\.supabase\.co\/.*/.test(url)) { renderConnect("Enter your migrate-helper function URL (https://…supabase.co/…)."); return; }
+    var key = draft.accessKey;
+    if (!helperProjectRef(url)) { renderConnect("Enter the HTTPS URL for your migrate-helper function."); return; }
     draft.helperUrl = url; save();
     btn.disabled = true; btn.textContent = "Testing…";
-    fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-migrate-key": draft.accessKey }, body: JSON.stringify({ action: "ping" }) })
+    fetch(url, { method: "POST", redirect: "error", headers: { "Content-Type": "application/json", "x-migrate-key": draft.accessKey }, body: JSON.stringify({ action: "ping" }) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
       .then(function (res) {
         if (!res.ok || !res.j.ok) throw new Error(res.j && res.j.error ? res.j.error : "Helper did not respond. Check it's deployed with verify_jwt = false and the code was saved.");
+        if (draft.helperUrl !== url || draft.accessKey !== key) return;
         draft.source = { connected: true, tables: res.j.tables || 0, users: res.j.users || 0, buckets: res.j.buckets || 0, objects: res.j.objects || 0 };
         save(); render();
       })
-      .catch(function (e) { renderConnect("Could not reach the helper: " + e.message); });
+      .catch(function (e) { if (draft.helperUrl === url && draft.accessKey === key) renderConnect("Could not reach the helper: " + e.message); });
   }
 
   /* ---------- Step 1: Connect Supabase ---------- */
@@ -222,7 +255,8 @@
     conn = String(conn || "");
     var m = conn.match(/@db\.([a-z0-9]{18,24})\.supabase\.co/i)      // direct connection
       || conn.match(/\/\/postgres\.([a-z0-9]{18,24})[:@]/i);         // session/transaction pooler
-    return m ? { ref: m[1], url: "https://" + m[1] + ".supabase.co" } : null;
+    var ref = m && m[1].toLowerCase();
+    return ref ? { ref: ref, url: "https://" + ref + ".supabase.co" } : null;
   }
   // The secret key is only used to upload storage files. Skip asking for it
   // when the source project has no storage.
@@ -274,12 +308,13 @@
     if (!/^postgres(ql)?:\/\/.+@.+/.test(conn)) { renderTarget("Paste your Supabase Postgres connection string (from the Connect button in your dashboard)."); return; }
     var derived = deriveTarget(conn);
     if (!derived) { renderTarget("Couldn\'t read your project ref from that string. Copy the full connection string from Supabase → Connect."); return; }
+    if (sameSourceProject(derived)) { renderTarget("Choose a different Supabase project. The source and destination must be separate."); return; }
     if (needsStorageKey() && !(keyEl && keyEl.value.trim())) { renderTarget("Add your secret key so we can copy your storage files, or it will be skipped."); return; }
     if (draft.checkpoint && derived.url !== draft.targetUrl) { renderTarget("Use the original destination Supabase project to resume."); return; }
     if (!draft.checkpoint && !document.getElementById("tgBlank").checked) { renderTarget("Please confirm the target project is fresh / empty."); return; }
     creds.targetConn = conn; if (keyEl) creds.targetKey = keyEl.value.trim(); draft.targetUrl = derived.url; save();
     btn.disabled = true; btn.textContent = "Testing…";
-    api("runMigrationStep", [{ phase: "test", projectId: draft.projectId, helperUrl: draft.helperUrl, helperKey: draft.accessKey, targetConn: conn, targetUrl: derived.url }])
+    api("runMigrationStep", [{ phase: "test", sourceProvider: sourceProvider(), projectId: draft.projectId, helperUrl: draft.helperUrl, helperKey: draft.accessKey, targetConn: conn, targetUrl: derived.url }])
       .then(function (r) {
         if (!r.ok) throw new Error(r.error || "Target test failed.");
         if (draft.checkpoint) {
@@ -290,6 +325,9 @@
           return;
         }
         draft.source = r.source || draft.source;
+        if (sourceProvider() === "supabase-src" && !draft.projectId && !r.targetEmpty) {
+          draft.targetEmpty = null; save(); renderTarget("This destination already has tables, auth accounts, or storage buckets. Choose a fresh Supabase project."); return;
+        }
         draft.targetEmpty = !!r.targetEmpty;
         save(); render();
       })
@@ -305,7 +343,7 @@
     root.innerHTML = head() + progress(1) + '<div class="mig-sheet"><h2>Get migration access</h2>' +
       '<p class="lead">You’ll need migration access before testing your Supabase connection.</p>' +
       (err ? note("warn", esc(err)) : "") + paywall() +
-      '<div class="mig-actions"><button class="btn btn-ghost" id="accessBack">Back to Lovable</button><button class="btn btn-glass" id="reloadAccess">Check access again</button></div></div>';
+      '<div class="mig-actions"><button class="btn btn-ghost" id="accessBack">Back to source</button><button class="btn btn-glass" id="reloadAccess">Check access again</button></div></div>';
     document.getElementById("accessBack").onclick = function () { draft.step = 0; save(); render(); };
     document.getElementById("reloadAccess").onclick = function () { this.disabled = true; loadAccess(); };
     bindCheckout();
@@ -330,11 +368,11 @@
     }
     var body = '<div class="mig-sheet">' +
       '<h2>Review your transfer</h2>' +
-      '<p class="lead">Here’s exactly what will move from Lovable into your Supabase project.</p>' +
+      '<p class="lead">Review what will move from ' + sourceLabel() + ' to your destination Supabase project.</p>' +
       (err ? note("err", esc(err)) : "") + stats +
       (draft.targetEmpty === false ? note("warn", "Target isn’t empty — existing data is kept; only missing rows and tables are added.") : "") +
       note("ok", "Copies your <b>database schema &amp; rows</b>, <b>auth users with password hashes</b>, <b>storage files &amp; buckets</b>, and row-level-security policies. Edge functions and auth-provider settings come with a checklist afterward.") +
-      (draft.projectId ? '' : '<div class="mig-field"><label for="migrationName">Migration name <span class="hint">Optional</span></label><input id="migrationName" maxlength="120" placeholder="Lovable Cloud to Supabase" value="' + esc(draft.name || '') + '"></div>') +
+      (draft.projectId ? '' : '<div class="mig-field"><label for="migrationName">Migration name <span class="hint">Optional</span></label><input id="migrationName" maxlength="120" placeholder="' + sourceLabel() + ' to Supabase" value="' + esc(draft.name || '') + '"></div>') +
       '<div class="mig-review-action">' + gate + '</div>' +
       '<div class="mig-actions"><button class="btn btn-ghost" id="rvBack">← Back</button><span class="spacer"></span></div></div>';
     root.innerHTML = head() + progress(2) + body;
@@ -398,8 +436,12 @@
   function startMigration() {
     var destination = deriveTarget(creds.targetConn);
     if (!destination || (needsStorageKey() && !creds.targetKey)) { draft.step = 1; save(); renderTarget("Re-enter your target connection string" + (needsStorageKey() ? " and secret key" : "") + " to start (not saved, for security)."); return; }
+    if (sameSourceProject(destination)) return renderReview("Choose a different Supabase project. The source and destination must be separate.");
+    if (sourceProvider() === "supabase-src" && !draft.projectId && (draft.targetEmpty !== true || draft.targetUrl !== destination.url)) {
+      draft.step = 1; renderTarget("Test your fresh destination before starting."); return;
+    }
     var btn = document.getElementById("rvStart"); if (btn) { btn.disabled = true; btn.textContent = "Preparing…"; }
-    (draft.projectId ? Promise.resolve({ id: draft.projectId }) : api("createMigrationProject", [{ name: (draft.name || "").trim() || "Lovable Cloud to Supabase", source: "lovable", target: "supabase", targetProjectRef: destination.ref }]))
+    (draft.projectId ? Promise.resolve({ id: draft.projectId }) : api("createMigrationProject", [{ name: (draft.name || "").trim() || sourceLabel() + " to Supabase", source: sourceProvider(), target: "supabase", targetProjectRef: destination.ref }]))
       .then(function (created) {
         var id = Array.isArray(created) ? (created[0] && created[0].id) : created.id;
         if (!id) throw new Error("Could not create the migration project.");
@@ -675,7 +717,7 @@
     var report = doneData.report;
     var needsReview = report && (report.failedFiles.length || report.warnings.length || report.totals.storage !== report.storageExpected);
     var cleanup = [
-      ["Remove the migrate-helper function", "In Lovable: <code class=\"inline\">Remove the edge function \"migrate-helper\".</code> It was only for the export."],
+      ["Remove the migrate-helper function", "In your source project, remove the <code class=\"inline\">migrate-helper</code> Edge Function to close temporary access."],
       ["Delete the temporary secret key", "In Supabase → Settings → API Keys, delete the secret key you pasted here."],
       ["Reset your database password (optional)", "In Supabase → Database settings, rotate the postgres password used in the connection string."]
     ];
@@ -707,7 +749,7 @@
 
   /* ---------- Project view (/migration/:id) ---------- */
   var PROJECT_STATUS = { connect: "Setup", target: "Setup", scan: "Ready to review", run: "In progress", test: "Ready to verify", done: "Complete" };
-  var PROVIDER_NAMES = { lovable: "Lovable Cloud", supabase: "Supabase", zip: "ZIP upload" };
+  var PROVIDER_NAMES = { lovable: "Lovable Cloud", supabase: "Supabase", "supabase-src": "Supabase", zip: "ZIP upload" };
   function projectRoute(project) {
     return esc(PROVIDER_NAMES[project.source_provider] || project.source_provider) + ' to ' + esc(PROVIDER_NAMES[project.target_provider] || project.target_provider);
   }
@@ -775,6 +817,11 @@
     if (draft.step === 3) { if (!runState) { draft.step = 2; return renderReview(); } return renderRun(); }
     if (draft.step === 4) return renderDone();
     draft.step = 0; return renderConnect(err);
+  }
+
+  if (root.dataset.view === "wizard" && !draft.projectId && !draft.sourceProvider && !draft.helperUrl && draft.step === 0 && new URLSearchParams(location.search).get("source") === "supabase") {
+    draft.sourceProvider = "supabase-src";
+    save();
   }
 
   function launchAuthenticatedApp() {
