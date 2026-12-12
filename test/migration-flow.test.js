@@ -6,14 +6,14 @@ const vm = require("node:vm");
 
 const wizard = fs.readFileSync(path.join(__dirname, "../website/migration.js"), "utf8");
 
-function browser({ draft, access, step, saved, projects, view = "wizard" }) {
+function browser({ draft, access, step, saved, projects, view = "wizard", query = "", create }) {
   const data = saved || new Map([["nz_migration_draft_v2", JSON.stringify(draft)]]);
   const storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key) };
   const local = new Map([["nz_web_supabase_access", "session"]]);
   const localStorage = { getItem: key => local.get(key), setItem: (key, value) => local.set(key, value), removeItem: key => local.delete(key) };
   const nodes = new Map();
   function getElementById(id) {
-    if (!nodes.has(id)) nodes.set(id, { dataset: {}, querySelector: () => null, querySelectorAll: () => [] });
+    if (!nodes.has(id)) nodes.set(id, { dataset: {}, focus() {}, querySelector: () => null, querySelectorAll: () => [] });
     return nodes.get(id);
   }
   const root = getElementById("migrationApp");
@@ -23,12 +23,12 @@ function browser({ draft, access, step, saved, projects, view = "wizard" }) {
     window: { NativizeBilling: {
       parseAuthTokens: () => ({}), migrationAccess: async () => access,
       listMigrationProjects: async () => projects,
-      createMigrationProject: async () => { throw new Error("Must reuse the paid project"); },
+      createMigrationProject: async (_token, params) => { if (create) return create(params); throw new Error("Must reuse the paid project"); },
       updateMigrationStatus: async (_token, id, status) => { history.push([id, status]); return { status }; },
       runMigrationStep: async (_token, payload) => step(payload),
-    }, NativizeMigrationHelper: {} },
-    document: { getElementById }, localStorage, sessionStorage: storage,
-    location: new URL("https://nativize.dev/migration/new/"), URL, URLSearchParams,
+    }, NativizeMigrationHelper: { helperCode: () => "fixture helper" } },
+    document: { getElementById, querySelector: () => null }, localStorage, sessionStorage: storage,
+    location: new URL("https://nativize.dev/migration/new/" + query), URL, URLSearchParams,
     setTimeout, Intl,
   });
   vm.runInContext(wizard, context);
@@ -51,6 +51,55 @@ test("customers can reach the paywall before the paid Supabase test", async () =
   await settled();
   assert.match(app.root.innerHTML, /Get migration access/);
   assert.doesNotMatch(app.root.innerHTML, /Test connection/);
+});
+
+test("the Supabase link preselects Supabase and existing Lovable drafts keep their source", async () => {
+  const draft = { step: 0, source: null, helperUrl: "" };
+  const fresh = browser({ draft, access: { access: "max" }, query: "?source=supabase" });
+  await settled();
+  assert.match(fresh.root.innerHTML, /Connect your source Supabase project/);
+  assert.match(fresh.root.innerHTML, /Deploy a new function \/ Via Editor/);
+  const select = fresh.getElementById("migrationSource");
+  select.value = "lovable";
+  select.onchange();
+  const reopened = browser({ saved: fresh.data, access: { access: "max" }, query: "?source=supabase" });
+  await settled();
+  assert.match(reopened.root.innerHTML, /Connect your Lovable project/);
+});
+
+test("Supabase project transfers reject the source or occupied destination and record the provider", async () => {
+  const source = "zyxwvutsrqponmlkjihg";
+  const target = "abcdefghijklmnopqrst";
+  const draft = { step: 1, sourceProvider: "supabase-src", source: { tables: 1 }, helperUrl: "https://" + source + ".supabase.co/functions/v1/migrate-helper", accessKey: "fixture-key", targetEmpty: null };
+  let calls = 0;
+  let created;
+  const app = browser({ draft, access: { access: "max" }, create(params) {
+    created = params;
+    return { id: "supabase-project" };
+  }, step(payload) {
+    if (payload.phase === "test") return { ok: true, targetEmpty: ++calls === 2 };
+    return { done: true };
+  } });
+  await settled();
+  enterDestination(app, source);
+  app.getElementById("tgBlank").checked = true;
+  app.getElementById("tgTest").onclick();
+  assert.match(app.root.innerHTML, /must be separate/);
+  assert.equal(calls, 0);
+  enterDestination(app, target);
+  app.getElementById("tgTest").onclick();
+  await settled();
+  assert.match(app.root.innerHTML, /already has tables, auth accounts, or storage buckets/);
+  app.getElementById("tgNext").onclick();
+  assert.doesNotMatch(app.root.innerHTML, /Review your transfer/);
+  app.getElementById("tgTest").onclick();
+  await settled();
+  app.getElementById("tgNext").onclick();
+  app.getElementById("rvStart").onclick();
+  await settled();
+  assert.equal(created.source, "supabase-src");
+  assert.equal(created.targetProjectRef, target);
+  assert.match(app.root.innerHTML, /Migration complete/);
 });
 
 test("an existing single-credit project can retry just a missing file and clears credentials on completion", async () => {

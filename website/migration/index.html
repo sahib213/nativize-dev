@@ -99,8 +99,9 @@
         <p class="lede reveal">Nativize automatically moves your <strong>database schema and rows, auth users with passwords intact, RLS policies, and storage</strong> to a Supabase project you own. Review every step and choose when to switch.</p>
         <div class="hero-actions reveal">
           <a class="btn btn-primary btn-lg" href="/migration/new/">Start migration</a>
-          <a class="btn btn-glass btn-lg" href="/migration/project/">Migration history</a>
+          <a class="btn btn-glass btn-lg" href="/migration/new/?source=supabase">Copy a Supabase project</a>
         </div>
+        <p class="section-sub"><a href="/migration/project/">Migration history</a></p>
         <ul class="trust-row reveal">
           <li><svg viewBox="0 0 24 24" class="check" aria-hidden="true"><path d="m5 13 4 4L19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Read-only source</li>
           <li><svg viewBox="0 0 24 24" class="check" aria-hidden="true"><path d="m5 13 4 4L19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>No password resets</li>
@@ -135,6 +136,13 @@
             </div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section class="section container narrow" aria-labelledby="supabase-copy-heading">
+      <div class="section-head reveal"><h2 id="supabase-copy-heading">Copy one Supabase project to another</h2>
+        <p class="section-sub">Move your public database tables, supported policies, auth accounts, and storage into a fresh Supabase project. Bring over Edge Functions, secrets, and auth provider settings separately.</p>
+        <a class="btn btn-glass" href="/migration/new/?source=supabase">Start a Supabase transfer</a>
       </div>
     </section>
 

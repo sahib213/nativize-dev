@@ -76,7 +76,7 @@ function safeHelperUrl(raw: unknown): string {
   const s = String(raw || "").trim();
   let u: URL;
   try { u = new URL(s); } catch { throw new Error("Invalid helper URL."); }
-  if (u.protocol !== "https:") throw new Error("Helper URL must be https.");
+  if (u.protocol !== "https:" || u.username || u.password || u.port) throw new Error("Helper URL must be HTTPS without credentials or a custom port.");
   if (!/\.functions\.supabase\.co$|\.supabase\.co$/.test(u.hostname)) {
     throw new Error("Helper URL must be a Supabase edge function URL.");
   }
@@ -96,6 +96,17 @@ function assertConn(raw: unknown): string {
   return s;
 }
 
+function sourceProjectRef(helperUrl: string): string {
+  return new URL(helperUrl).hostname.split(".")[0];
+}
+
+function databaseProjectRef(connection: string): string | undefined {
+  const url = new URL(connection);
+  const direct = url.hostname.match(/^db\.([a-z0-9]+)\.supabase\.co$/);
+  if (direct) return direct[1];
+  if (url.hostname.endsWith(".pooler.supabase.com")) return url.username.match(/^postgres\.([a-z0-9]+)$/)?.[1];
+}
+
 function retryableHelperStatus(status: number): boolean {
   return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504 || status === 546;
 }
@@ -106,6 +117,7 @@ async function helperFetch(url: string, key: string, payload: Record<string, unk
   for (let attempt = 0; attempt <= retries; attempt++) {
     const response = await fetch(url, {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/json", "x-migrate-key": key },
       body: JSON.stringify(payload),
     }).catch((e) => {
@@ -214,17 +226,23 @@ async function checkRateLimit(supabase: ReturnType<typeof createClient<any>>, bu
 }
 
 // ---- Phase handlers -------------------------------------------------------
-async function phaseTest(helperUrl: string, helperKey: string, conn: string) {
+async function phaseTest(helperUrl: string, helperKey: string, conn: string, checkUsersAndStorage: boolean) {
   const ping = await callHelper(helperUrl, helperKey, { action: "ping" });
   const sql = postgres(conn, { prepare: false, max: 1, idle_timeout: 5, connect_timeout: 10 });
   try {
     await sql`select 1`;
     const existing = await sql`select count(*)::int as n from information_schema.tables where table_schema='public' and table_type='BASE TABLE'`;
+    const targetTables = existing[0].n;
+    let targetEmpty = targetTables === 0;
+    if (targetEmpty && checkUsersAndStorage) {
+      const [row] = await sql`select exists(select 1 from auth.users) or exists(select 1 from storage.buckets) as occupied`;
+      targetEmpty = !row.occupied;
+    }
     return {
       ok: true,
       source: { tables: ping.tables || 0, users: ping.users || 0, buckets: ping.buckets || 0, objects: ping.objects || 0 },
-      targetTables: existing[0].n,
-      targetEmpty: existing[0].n === 0,
+      targetTables,
+      targetEmpty,
     };
   } finally { await sql.end({ timeout: 5 }).catch(() => {}); }
 }
@@ -465,33 +483,38 @@ Deno.serve(async (req) => {
     const helperUrl = safeHelperUrl(body.helperUrl);
     const helperKey = String(body.helperKey || "");
     if (!/^nzmig_[a-f0-9]{8,}$/.test(helperKey)) return json({ error: "Invalid helper access key." }, 400);
-    if (targetRef && safeTargetUrl(body.targetUrl) !== "https://" + targetRef + ".supabase.co") {
+    const suppliedTarget = body.targetUrl ? safeTargetUrl(body.targetUrl) : "";
+    const dbPhase = ["test", "schema", "data", "auth", "finalize"].includes(phase);
+    const connection = dbPhase ? assertConn(body.targetConn) : "";
+    const connectionRef = connection ? databaseProjectRef(connection) : undefined;
+    const sourceRef = sourceProjectRef(helperUrl);
+    if (suppliedTarget === "https://" + sourceRef + ".supabase.co" || connectionRef === sourceRef || targetRef === sourceRef) {
+      return json({ error: "The source and destination must be different Supabase projects." }, 400);
+    }
+    if (targetRef && suppliedTarget !== "https://" + targetRef + ".supabase.co") {
       return json({ error: "Use the original destination Supabase project to continue this migration." }, 400);
     }
-    if (targetRef && ["test", "schema", "data", "auth", "finalize"].includes(phase)) {
-      const connection = new URL(assertConn(body.targetConn));
-      const direct = connection.hostname === "db." + targetRef + ".supabase.co";
-      const pooler = connection.hostname.endsWith(".pooler.supabase.com") && connection.username === "postgres." + targetRef;
-      if (!direct && !pooler) return json({ error: "The database connection does not match this migration's destination." }, 400);
+    if (dbPhase && targetRef && connectionRef !== targetRef) {
+      return json({ error: "The database connection does not match this migration's destination." }, 400);
     }
 
     let result: Record<string, unknown>;
     if (phase === "test") {
-      result = await phaseTest(helperUrl, helperKey, assertConn(body.targetConn));
+      result = await phaseTest(helperUrl, helperKey, connection, body.sourceProvider === "supabase-src" && !projectId);
     } else if (phase === "schema") {
-      result = await phaseSchema(helperUrl, helperKey, assertConn(body.targetConn));
+      result = await phaseSchema(helperUrl, helperKey, connection);
     } else if (phase === "data") {
       const tables = (Array.isArray(body.tables) ? body.tables : []).map(String).filter((n) => IDENT_RE.test(n)).slice(0, 2000);
-      result = await phaseData(helperUrl, helperKey, assertConn(body.targetConn), tables, (body.cursor as { i: number; offset: number }) || { i: 0, offset: 0 });
+      result = await phaseData(helperUrl, helperKey, connection, tables, (body.cursor as { i: number; offset: number }) || { i: 0, offset: 0 });
     } else if (phase === "auth") {
-      result = await phaseAuth(helperUrl, helperKey, assertConn(body.targetConn), (body.cursor as { offset: number }) || { offset: 0 });
+      result = await phaseAuth(helperUrl, helperKey, connection, (body.cursor as { offset: number }) || { offset: 0 });
     } else if (phase === "storage") {
       const skipStorage = (Array.isArray(body.skipStorage) ? body.skipStorage : []).map(String).slice(0, 200);
       result = await phaseStorage(helperUrl, helperKey, safeTargetUrl(body.targetUrl), String(body.targetKey || ""), (body.cursor as { i: number }) || { i: 0 }, skipStorage, body.reportStorage === true);
     } else if (phase === "storage_retry") {
       result = await retryStorageObject(helperUrl, helperKey, safeTargetUrl(body.targetUrl), String(body.targetKey || ""), body.file);
     } else if (phase === "finalize") {
-      result = await phaseFinalize(helperUrl, helperKey, assertConn(body.targetConn));
+      result = await phaseFinalize(helperUrl, helperKey, connection);
     } else {
       return json({ error: "Unknown phase." }, 400);
     }

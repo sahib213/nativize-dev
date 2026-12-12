@@ -34,7 +34,7 @@
   // literally inside those JS strings. "__ACCESS_KEY__" is replaced per user.
   var LINES = [
     "// Nativize migrate-helper — TEMPORARY, read-only export endpoint.",
-    "// Paste this into a Lovable edge function named \"migrate-helper\".",
+    "// Paste this into an Edge Function named \"migrate-helper\" in your source project.",
     "// Deploy with verify_jwt = false. Remove it when your migration is done.",
     "import postgres from \"https://deno.land/x/postgresjs@v3.4.5/mod.js\";",
     "",
