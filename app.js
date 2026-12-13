@@ -420,6 +420,7 @@
         enablePush: native.enablePush === true,
         iosHeader: native.iosHeader === true,
         hasIcon: native.icon === true,
+        iconRemoved: native.iconRemoved === true,
         permissions: Array.isArray(native.permissions) ? native.permissions : [],
         socialAuth: native.socialAuth || {}
       },
@@ -430,7 +431,7 @@
       onChange: function (state) {
         // Locked controls report empty values; keep the saved choices instead.
         if (!panel || currentPlanId() === "free") return;
-        currentNative = { permissions: state.permissions, socialAuth: state.socialAuth, enablePush: state.enablePush, iosHeader: state.iosHeader, icon: !!state.appIcon || currentNative.icon === true };
+        currentNative = { permissions: state.permissions, socialAuth: state.socialAuth, enablePush: state.enablePush, iosHeader: state.iosHeader, iconRemoved: state.iconRemoved, icon: !state.iconRemoved && (!!state.appIcon || currentNative.icon === true) };
         if (studio) studio.nativeChanged(currentNative);
         if (workbench) workbench.filesChanged();
       },
@@ -478,7 +479,7 @@
       var state = panel.getState();
       return {
         enablePush: state.enablePush, firebaseAndroidJson: state.firebaseAndroidJson, firebaseIosPlist: state.firebaseIosPlist, permissions: state.permissions,
-        socialAuth: state.socialAuth, appIcon: state.appIcon, appSplash: state.appSplash, iosHeader: state.iosHeader
+        socialAuth: state.socialAuth, appIcon: state.appIcon, appSplash: state.appSplash, iconRemoved: state.iconRemoved, iosHeader: state.iosHeader
       };
     },
     nativeProblem: function () { return panel.problem(); },
