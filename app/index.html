@@ -35,7 +35,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/site.webmanifest" />
   <link rel="stylesheet" href="/styles.css?v=20260710-migration-home" />
-  <link rel="stylesheet" href="/app.css?v=ios-safe-2" />
+  <link rel="stylesheet" href="/app.css?v=builder-prompt-1" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -206,7 +206,25 @@
         <div id="workbenchLayout" class="workbench-layout">
           <span id="workbenchLayoutLabel" role="status"></span>
           <button class="workbench-button is-small" id="workbenchFix" type="button" aria-describedby="workbenchLayoutLabel">Fix overlap</button>
+          <button class="workbench-text" type="button" id="workbenchPromptOpen" aria-haspopup="dialog" aria-controls="workbenchPrompt">AI builder prompt</button>
         </div>
+        <p class="workbench-builder-hint" id="workbenchBuilderHint" hidden>Publish your AI builder changes to this URL, then <button type="button" class="workbench-text" id="workbenchBuilderReload">reload the preview</button> to see them here.</p>
+        <dialog class="workbench-prompt" id="workbenchPrompt" aria-labelledby="workbenchPromptTitle">
+          <h2 id="workbenchPromptTitle">Fix overlap in your AI builder</h2>
+          <p>Paste this into Lovable, Bolt, or your AI builder to fix the app itself.</p>
+          <textarea readonly spellcheck="false" aria-label="Overlap repair prompt" id="workbenchPromptText">Fix the mobile layout so the clock, notch, Dynamic Island and home indicator never cover content or controls. Keep the current design and desktop layout.
+
+Check the viewport meta tag and existing safe-area handling first. For edge-to-edge layouts, use viewport-fit=cover and CSS env(safe-area-inset-top, 0px) and env(safe-area-inset-bottom, 0px). Account for left and right insets in landscape. Apply each inset only once. If the native container already reserves space, don’t add it again. Don’t hard-code device sizes.
+
+Check fixed and sticky headers, bottom navigation, dialogs and floating buttons. Keep the first and last items reachable when scrolling and when the keyboard opens. Test portrait and landscape on iPhone and Android, and verify there are no overlaps or extra gaps.</textarea>
+          <p><strong>Preview:</strong> Publish to the URL you loaded, then reload the preview.</p>
+          <p><strong>Native app:</strong> Sync your changes to the GitHub branch selected in Studio and start a new build. Installed apps won’t change automatically.</p>
+          <div class="workbench-prompt-actions">
+            <span id="workbenchPromptStatus" role="status"></span>
+            <button type="button" class="workbench-button is-quiet" id="workbenchPromptClose">Close</button>
+            <button type="button" class="workbench-button workbench-primary" id="workbenchPromptCopy" autofocus>Copy prompt</button>
+          </div>
+        </dialog>
         <div class="workbench-device-well" id="workbenchDeviceWell">
           <div class="workbench-bezel" id="workbenchBezel" data-device="iphone">
             <div class="workbench-frame" id="workbenchFrame">
@@ -265,7 +283,7 @@
   <script src="/lib/project-checks.js?v=20261212-features"></script>
   <script src="/lib/project-operations.js?v=20261212-verified"></script>
   <script src="/lib/studio-release.js?v=ios-safe-2"></script>
-  <script src="/lib/studio-workbench.js?v=ios-safe-2"></script>
+  <script src="/lib/studio-workbench.js?v=builder-prompt-1"></script>
   <script src="/lib/studio-project.js?v=ios-safe-2"></script>
   <script src="/app.js?v=ios-safe-2"></script>
 </body>
