@@ -35,7 +35,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/site.webmanifest" />
   <link rel="stylesheet" href="/styles.css?v=20260710-migration-home" />
-  <link rel="stylesheet" href="/app.css?v=iphone17-1" />
+  <link rel="stylesheet" href="/app.css?v=ios-safe-2" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -203,6 +203,10 @@
       </div>
       <div id="canvasPreview" role="tabpanel" aria-labelledby="tabPreview" class="workbench-preview">
         <p id="workbenchNotice" role="status" hidden></p>
+        <div id="workbenchLayout" class="workbench-layout">
+          <span id="workbenchLayoutLabel" role="status"></span>
+          <button class="workbench-button is-small" id="workbenchFix" type="button" aria-describedby="workbenchLayoutLabel">Fix overlap</button>
+        </div>
         <div class="workbench-device-well" id="workbenchDeviceWell">
           <div class="workbench-bezel" id="workbenchBezel" data-device="iphone">
             <div class="workbench-frame" id="workbenchFrame">
@@ -251,7 +255,7 @@
   <!-- Shared runtime (same modules the extension uses) -->
   <script src="/lib/plans.js?v=concept-a"></script>
   <script src="/lib/billing.js?v=concept-a"></script>
-  <script src="/lib/kit-generator.js?v=concept-a"></script>
+  <script src="/lib/kit-generator.js?v=ios-safe-2"></script>
   <script src="/lib/zip.js?v=20260630-download-fix"></script>
   <script src="/lib/vendor/tweetnacl.js?v=20260627-authlock"></script>
   <script src="/lib/vendor/blake2b.js?v=20260627-authlock"></script>
@@ -260,9 +264,9 @@
   <script src="/lib/panel.js?v=support-fixes"></script>
   <script src="/lib/project-checks.js?v=20261212-features"></script>
   <script src="/lib/project-operations.js?v=20261212-verified"></script>
-  <script src="/lib/studio-release.js?v=studio-preview"></script>
-  <script src="/lib/studio-workbench.js?v=iphone17-1"></script>
-  <script src="/lib/studio-project.js?v=support-fixes"></script>
-  <script src="/app.js?v=support-fixes"></script>
+  <script src="/lib/studio-release.js?v=ios-safe-2"></script>
+  <script src="/lib/studio-workbench.js?v=ios-safe-2"></script>
+  <script src="/lib/studio-project.js?v=ios-safe-2"></script>
+  <script src="/app.js?v=ios-safe-2"></script>
 </body>
 </html>

@@ -452,6 +452,7 @@
 
   /* ---------- Preview, project and releases ---------- */
   workbench = window.NativizeWorkbench.mount({
+    setSafeArea: function (enabled) { studio.setSafeArea(enabled); },
     planName: function () { return Plans.planById(currentPlanId()).name; },
     generateFiles: function () {
       var config = studio && studio.config();
@@ -459,6 +460,7 @@
     }
   });
   studio = window.NativizeStudio.mount({
+    layoutChanged: function (enabled, busy) { workbench.layoutChanged(enabled, busy); },
     kit: Kit, github: GitHub, release: Release,
     token: function () { return savedToken; },
     signedIn: function () { return !!supabaseAccess; },
