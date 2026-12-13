@@ -35,7 +35,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <link rel="manifest" href="/site.webmanifest" />
   <link rel="stylesheet" href="/styles.css?v=20260710-migration-home" />
-  <link rel="stylesheet" href="/app.css?v=studio-preview" />
+  <link rel="stylesheet" href="/app.css?v=iphone17-1" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -193,7 +193,7 @@
         </form>
         <div class="workbench-device-tools" id="workbenchDeviceTools">
           <div class="workbench-seg" id="workbenchDeviceSeg" role="group" aria-label="Preview device">
-            <button type="button" data-device="iphone" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#iphone"></use></svg>iPhone</button>
+            <button type="button" data-device="iphone" aria-pressed="true" title="iPhone 17"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#iphone"></use></svg>iPhone 17</button>
             <button type="button" data-device="android" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#android"></use></svg>Android</button>
             <button type="button" data-device="desktop" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#desktop"></use></svg>Desktop</button>
           </div>
@@ -205,11 +205,21 @@
         <p id="workbenchNotice" role="status" hidden></p>
         <div class="workbench-device-well" id="workbenchDeviceWell">
           <div class="workbench-bezel" id="workbenchBezel" data-device="iphone">
-            <div class="workbench-frame" id="workbenchFrame"><iframe id="workbenchIframe" title="Live web app preview" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" src="./sample/"></iframe></div>
-            <div class="workbench-phone-controls">
-              <time id="workbenchClock" aria-label="Local time"></time>
-              <button class="workbench-grab" id="workbenchGrab" type="button" aria-label="Reposition preview" aria-describedby="workbenchGrabHelp" title="Drag to move up or down. Click to reset."><span aria-hidden="true"></span></button>
-              <span class="workbench-visually-hidden" id="workbenchGrabHelp">Drag or use the Up and Down arrow keys. Press Home or click to reset.</span>
+            <div class="workbench-frame" id="workbenchFrame">
+              <div class="workbench-screen">
+                <div class="workbench-phone-controls">
+                  <time id="workbenchClock" aria-label="Local time"></time>
+                  <button class="workbench-grab" id="workbenchGrab" type="button" aria-label="Reposition preview" aria-describedby="workbenchGrabHelp" title="Drag to move up or down. Click to reset."></button>
+                  <span class="workbench-visually-hidden" id="workbenchGrabHelp">Drag or use the Up and Down arrow keys. Press Home or click to reset.</span>
+                  <svg class="workbench-signal" aria-hidden="true" viewBox="0 0 76 16" fill="currentColor">
+                    <rect x="1" y="9" width="3.5" height="5" rx="1"/><rect x="6" y="7" width="3.5" height="7" rx="1"/><rect x="11" y="4" width="3.5" height="10" rx="1"/><rect x="16" y="1.5" width="3.5" height="12.5" rx="1"/>
+                    <path d="M25 5Q34 -3 43 5L41 7Q34 1 27 7ZM28.3 8.3Q34 3.4 39.7 8.3L37.7 10.3Q34 7.2 30.3 10.3ZM31.6 11.7Q34 9.5 36.4 11.7L34 14.4Z"/>
+                    <rect x="49" y="2" width="23" height="12" rx="3.6" fill="none" stroke="currentColor" opacity=".52"/><rect x="50.6" y="3.6" width="19.8" height="8.8" rx="2.2"/><path d="M74 6q3 2 0 4Z" opacity=".6"/>
+                  </svg>
+                </div>
+                <iframe id="workbenchIframe" title="Live web app preview" sandbox="allow-scripts allow-forms" referrerpolicy="no-referrer" src="./sample/"></iframe>
+                <div class="workbench-home-indicator" aria-hidden="true"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -217,9 +227,9 @@
           <svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#eye"></use></svg><strong>Web preview</strong>
           <span class="workbench-preview-label" id="workbenchPreviewLabel">Habitly sample</span><span class="workbench-preview-note">in a browser frame. Native features only run in the native build.</span>
           <button class="workbench-text" id="workbenchSample" type="button" hidden>Use sample</button>
-          <select class="workbench-device" id="workbenchDevice" aria-label="Preview device"><option value="iphone">iPhone</option><option value="android">Android</option><option value="desktop">Desktop</option></select>
+          <select class="workbench-device" id="workbenchDevice" aria-label="Preview device"><option value="iphone">iPhone 17</option><option value="android">Android</option><option value="desktop">Desktop</option></select>
           <details class="workbench-more" id="workbenchMore"><summary aria-label="More preview options"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#dots"></use></svg></summary><div class="workbench-menu"><button type="button" data-more="reload">Reload preview</button><a id="workbenchMoreExternal" href="./sample/" target="_blank" rel="noopener noreferrer">Open in a new tab</a><button type="button" data-more="sample">Use sample</button><button type="button" data-more="files">View files</button></div></details>
-          <span class="workbench-dimensions" id="workbenchDimensions">390 × 844</span>
+          <span class="workbench-dimensions" id="workbenchDimensions">402 × 874</span>
           <div class="workbench-seg workbench-zoom" role="group" aria-label="Preview size"><button type="button" id="workbenchFit" aria-pressed="true">Fit</button><button type="button" id="workbenchActual" aria-pressed="false">Actual size</button></div>
         </div>
       </div>
@@ -251,7 +261,7 @@
   <script src="/lib/project-checks.js?v=20261212-features"></script>
   <script src="/lib/project-operations.js?v=20261212-verified"></script>
   <script src="/lib/studio-release.js?v=studio-preview"></script>
-  <script src="/lib/studio-workbench.js?v=studio-preview"></script>
+  <script src="/lib/studio-workbench.js?v=iphone17-1"></script>
   <script src="/lib/studio-project.js?v=support-fixes"></script>
   <script src="/app.js?v=support-fixes"></script>
 </body>

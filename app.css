@@ -193,13 +193,36 @@
 .workbench-device-well { flex: 1; min-width: 0; min-height: 0; display: flex; padding: 9px 16px; overflow: hidden; } .workbench-device-well.is-actual { overflow: auto; padding: 24px; scrollbar-color: var(--wb-edge) transparent; } .workbench-device-well.is-actual:focus-visible { outline-offset: -3px; }
 .workbench-bezel { position: relative; flex: none; margin: auto; padding: 7px; border-radius: calc(var(--radius, 43px) + 7px); background: #09090b; box-shadow: 0 0 0 1px #2c2c32, 0 30px 60px -20px #0000008c, 0 12px 24px -12px #00000073; }
 .workbench-bezel[data-device=desktop] { padding: 3px; border-radius: 11px; }
-.workbench-phone-controls { position: absolute; inset: 0 0 auto; height: 22px; pointer-events: none; user-select: none; }
-.workbench-bezel[data-device=desktop] .workbench-phone-controls { display: none; }
-.workbench-phone-controls time { position: absolute; top: 9px; left: 12%; padding: 1px 4px; border-radius: 5px; background: #09090bcc; color: #f3f2fa; font-size: 11px; font-weight: 620; font-variant-numeric: tabular-nums; }
-.workbench-grab { position: absolute; left: 50%; top: -5px; translate: -50% 0; width: 58px; height: 15px; display: grid; place-items: center; pointer-events: auto; background: none; border: 0; border-radius: 6px; padding: 0; color: var(--wb-muted); touch-action: none; cursor: grab !important; }
+.workbench-bezel[data-device=iphone] { background: #030304; box-shadow: inset 0 0 0 1px #515157, 0 0 0 1px #222226, 0 22px 42px -14px #0009; }
+.workbench-frame { position: relative; width: var(--frame-width, 0); height: var(--frame-height, 0); overflow: hidden; border-radius: var(--radius); background: #101013; contain: layout paint; }
+/* Scale one logical display. Never float Studio controls over the app's tap targets. */
+.workbench-screen {
+  position: absolute; inset: 0 auto auto 0; width: var(--viewport-width, 402px); height: var(--viewport-height, 874px);
+  transform: scale(var(--viewport-scale, 1)); transform-origin: top left;
+  display: flex; flex-direction: column; color: #fafafa; background: #101013;
+}
+.workbench-screen iframe { display: block; flex: 1 1 0; min-height: 0; width: 100%; border: 0; color-scheme: dark; }
+.workbench-phone-controls {
+  flex: none; height: 62px; display: grid; grid-template-columns: 1fr 126px 1fr;
+  align-items: center; justify-items: center; border-bottom: 1px solid #252529; user-select: none;
+}
+.workbench-phone-controls time {
+  padding: 1px 9px; margin-left: 13px; color: #fafafa; border: 1px solid #39393f; border-radius: 16px;
+  font: 600 17px/23px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; letter-spacing: -.5px; font-variant-numeric: tabular-nums;
+}
+.workbench-signal { width: 76px; margin-right: 13px; }
+.workbench-grab { width: 126px; height: 38px; border: 1px solid #242429; background: #000; border-radius: 24px; padding: 0; touch-action: none; cursor: grab !important; }
+.workbench-grab:disabled { opacity: 1; pointer-events: none; }
 .workbench-grab.is-grabbing { cursor: grabbing !important; }
-.workbench-grab > span { width: 22px; height: 3px; background: currentColor; border-radius: 4px; }
-.workbench-grab:hover, .workbench-grab:focus-visible { color: var(--wb-accent); }
+.workbench-grab:is(:hover,:focus-visible,.is-grabbing) { border-color: var(--wb-accent); }
+.workbench-home-indicator { flex: none; height: 34px; display: grid; justify-items: center; align-items: end; padding-bottom: 8px; }
+.workbench-home-indicator::before { content: ""; width: 138px; height: 5px; border-radius: 4px; background: currentColor; }
+[data-device=android] .workbench-phone-controls { height: 36px; grid-template-columns: 1fr 60px 1fr; }
+[data-device=android] .workbench-phone-controls time { margin: 0; padding: 0 0 0 24px; border: none; justify-self: start; font-size: 15px; }
+[data-device=android] .workbench-signal { justify-self: end; margin-right: 24px; }
+[data-device=android] .workbench-grab { width: 60px; height: 32px; background: radial-gradient(circle, black 7px, transparent 8px); border-color: transparent; }
+[data-device=android] .workbench-home-indicator { height: 24px; }
+[data-device=desktop] :is(.workbench-phone-controls,.workbench-home-indicator) { display: none; }
 .studio-build-activity { border-top: 1px solid var(--wb-line); padding-top: 9px; }
 .studio-build-activity summary { cursor: pointer; color: var(--wb-text); padding: 4px 0; }
 .studio-build-activity ol { margin-top: 4px; }
@@ -210,8 +233,6 @@
 .studio-build-activity .is-failed { color: var(--wb-bad); }
 .studio-build-activity .is-done .ic { color: var(--wb-good); }
 .studio-build-activity .mono { font-size: 11px; }
-.workbench-frame { position: relative; width: var(--frame-width, 0); height: var(--frame-height, 0); overflow: hidden; border-radius: var(--radius, 43px); background: #f5f2fa; contain: layout paint; }
-.workbench-frame iframe { position: absolute; top: 0; left: 0; width: var(--viewport-width, 390px); height: var(--viewport-height, 844px); border: 0; transform: scale(var(--viewport-scale, 1)); transform-origin: top left; }
 .workbench-statusbar { display: flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 12px 0 16px; border-top: 1px solid var(--wb-line); color: var(--wb-faint); font-size: 12px; white-space: nowrap; } .workbench-statusbar strong { color: var(--wb-text); font-weight: 500; } .workbench-statusbar > .ic { color: var(--wb-muted); }
 .workbench-preview-label { margin-left: 3px; overflow: hidden; text-overflow: ellipsis; } .workbench-preview-note { overflow: hidden; text-overflow: ellipsis; margin-left: -4px; } .workbench-dimensions { margin-left: auto; padding-left: 12px; font: 12px var(--mono); } .workbench-zoom button { min-height: 22px; padding: 0 9px; font-size: 12px; font-variant-numeric: tabular-nums; } .workbench-zoom { border-radius: 8px; } .workbench-zoom button { border-radius: 6px; }
 .workbench-device, .workbench-more { display: none; }
@@ -242,7 +263,7 @@
   .workbench-seg.is-wide button { min-height: 40px; } .studio-repos { max-height: none; }
   .workbench-canvas { background: var(--wb-page); } .workbench-toolbar { height: auto; padding: 8px 12px; border: 0; } .workbench-tabs, .workbench-device-tools { display: none; } .workbench-canvas:has(#canvasFiles:not([hidden])) .workbench-tabs { display: flex; min-height: 44px; } .workbench-canvas:has(#canvasFiles:not([hidden])) .workbench-preview-form { display: none; }
   .workbench-url-row { max-width: none; height: 44px; padding-right: 4px; } .workbench-load { height: 36px; padding: 0 12px; font-size: 14px; }
-  .workbench-device-well { padding: 4px 12px; } .workbench-bezel { padding: 1px; background: #2c2c32; box-shadow: none; border-radius: 29px; --radius: 28px !important; } .workbench-bezel[data-device=desktop] { --radius: 8px !important; border-radius: 9px; padding: 1px; }
+  .workbench-device-well { padding: 4px 12px; } .workbench-bezel { padding: 4px; border-radius: calc(var(--radius) + 4px); } .workbench-bezel[data-device=desktop] { border-radius: calc(var(--radius) + 1px); padding: 1px; }
   .workbench-statusbar { height: 48px; padding: 0 8px 0 16px; border: 0; } .workbench-dimensions, .workbench-zoom, #workbenchSample { display: none; } .workbench-preview-note { display: none; } .workbench-preview-label { margin-right: auto; }
   .workbench-device { display: block; flex: none; height: 36px; padding: 0 8px; border: 1px solid var(--wb-edge); border-radius: 8px; background: var(--wb-control); color: var(--wb-text); font-size: 14px; }
   .workbench-more { display: block; position: relative; flex: none; } .workbench-more summary { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; color: var(--wb-muted); list-style: none; cursor: pointer; } .workbench-more summary::-webkit-details-marker { display: none; }
