@@ -208,7 +208,10 @@
           <button class="workbench-button is-small" id="workbenchFix" type="button" aria-describedby="workbenchLayoutLabel">Fix overlap</button>
           <button class="workbench-text" type="button" id="workbenchPromptOpen" aria-haspopup="dialog" aria-controls="workbenchPrompt">AI builder prompt</button>
         </div>
-        <p class="workbench-builder-hint" id="workbenchBuilderHint" hidden>Publish your AI builder changes to this URL, then <button type="button" class="workbench-text" id="workbenchBuilderReload">reload the preview</button> to see them here.</p>
+        <p class="workbench-builder-hint" id="workbenchBuilderHint">
+          <span id="workbenchBuilderSample">Fixes you make in your AI builder appear here when you load your app’s published URL.</span>
+          <span id="workbenchBuilderLive" hidden>Fixes you make in your AI builder appear here after you publish to this URL and <button type="button" class="workbench-text" id="workbenchBuilderReload">reload the preview</button>.</span>
+        </p>
         <dialog class="workbench-prompt" id="workbenchPrompt" aria-labelledby="workbenchPromptTitle">
           <h2 id="workbenchPromptTitle">Fix overlap in your AI builder</h2>
           <p>Paste this into Lovable, Bolt, or your AI builder to fix the app itself.</p>
@@ -217,7 +220,7 @@
 Check the viewport meta tag and existing safe-area handling first. For edge-to-edge layouts, use viewport-fit=cover and CSS env(safe-area-inset-top, 0px) and env(safe-area-inset-bottom, 0px). Account for left and right insets in landscape. Apply each inset only once. If the native container already reserves space, don’t add it again. Don’t hard-code device sizes.
 
 Check fixed and sticky headers, bottom navigation, dialogs and floating buttons. Keep the first and last items reachable when scrolling and when the keyboard opens. Test portrait and landscape on iPhone and Android, and verify there are no overlaps or extra gaps.</textarea>
-          <p><strong>Preview:</strong> Publish to the URL you loaded, then reload the preview.</p>
+          <p><strong>Preview:</strong> Your AI builder fixes appear here after you publish them to the same URL and reload the preview.</p>
           <p><strong>Native app:</strong> Sync your changes to the GitHub branch selected in Studio and start a new build. Installed apps won’t change automatically.</p>
           <div class="workbench-prompt-actions">
             <span id="workbenchPromptStatus" role="status"></span>
@@ -283,7 +286,7 @@ Check fixed and sticky headers, bottom navigation, dialogs and floating buttons.
   <script src="/lib/project-checks.js?v=20261212-features"></script>
   <script src="/lib/project-operations.js?v=20261212-verified"></script>
   <script src="/lib/studio-release.js?v=ios-safe-2"></script>
-  <script src="/lib/studio-workbench.js?v=builder-prompt-1"></script>
+  <script src="/lib/studio-workbench.js?v=builder-hint-2"></script>
   <script src="/lib/studio-project.js?v=ios-safe-2"></script>
   <script src="/app.js?v=ios-safe-2"></script>
 </body>
