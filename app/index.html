@@ -284,7 +284,8 @@ Check fixed and sticky headers, bottom navigation, dialogs and floating buttons.
     <div class="workbench-seg" role="group" aria-label="View"><button type="button" data-pane="preview" aria-pressed="true">Preview</button><button type="button" data-pane="project" aria-pressed="false">Project</button></div>
     <div id="studioBottomAction"></div>
   </nav>
-  <div class="workbench-visually-hidden" id="studioAnnounce" role="status"></div>
+  <div class="workbench-visually-hidden" id="studioAnnounce" role="status" aria-atomic="true"></div>
+  <div class="workbench-visually-hidden" id="studioNotice" role="status"></div>
 
   <!-- Shared runtime (same modules the extension uses) -->
   <script src="/lib/plans.js?v=concept-a"></script>
@@ -297,13 +298,14 @@ Check fixed and sticky headers, bottom navigation, dialogs and floating buttons.
   <script src="/lib/vendor/tweetnacl.js?v=20260627-authlock"></script>
   <script src="/lib/vendor/blake2b.js?v=20260627-authlock"></script>
   <script src="/lib/sealedbox.js?v=20260627-authlock"></script>
-  <script src="/lib/github.js?v=repo-preview-1"></script>
+  <script src="/lib/github.js?v=source-1"></script>
   <script src="/lib/panel.js?v=support-fixes"></script>
   <script src="/lib/project-checks.js?v=20261212-features"></script>
   <script src="/lib/project-operations.js?v=20261212-verified"></script>
   <script src="/lib/studio-release.js?v=phone-1"></script>
-  <script src="/lib/studio-workbench.js?v=studio-tools-2"></script>
-  <script src="/lib/studio-project.js?v=studio-tools-2"></script>
+  <script src="/lib/studio-source.js?v=source-1"></script>
+  <script src="/lib/studio-workbench.js?v=source-1"></script>
+  <script src="/lib/studio-project.js?v=source-1"></script>
   <script src="/app.js?v=repo-preview-1"></script>
 </body>
 </html>
