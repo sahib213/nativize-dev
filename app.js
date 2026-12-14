@@ -460,6 +460,7 @@
     }
   });
   studio = window.NativizeStudio.mount({
+    preview: workbench.projectChanged,
     layoutChanged: function (enabled, busy) { workbench.layoutChanged(enabled, busy); },
     kit: Kit, github: GitHub, release: Release,
     token: function () { return savedToken; },
