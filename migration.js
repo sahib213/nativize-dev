@@ -10,10 +10,14 @@
    transiently by the server. Opt-in background runs keep encrypted credentials
    only while a job is active. Access requires Max or a migration credit.
    ============================================================================ */
-(function () {
+(function (mount) {
   "use strict";
-
-  var root = document.getElementById("migrationApp");
+  window.NativizeMigration = { mount: mount };
+  var standalone = document.getElementById("migrationApp");
+  if (standalone) mount(standalone);
+})(function mount(root, host) {
+  "use strict";
+  function byId(id) { return host ? root.querySelector("#" + id) : document.getElementById(id); }
   var Billing = window.NativizeBilling;
   var Helper = window.NativizeMigrationHelper;
   if (!root || !Billing || (!Helper && root.dataset.view !== "project")) { if (root) root.innerHTML = '<div class="mig-loading">Migration failed to load. Refresh the page.</div>'; return; }
@@ -26,8 +30,8 @@
   var accessToken = persistentGet(SESSION.access);
   var refreshToken = persistentGet(SESSION.refresh);
   // Migrate older tab-only sessions so GitHub sign-in survives browser restarts.
-  if (accessToken) persistentSet(SESSION.access, accessToken);
-  if (refreshToken) persistentSet(SESSION.refresh, refreshToken);
+  if (!host && accessToken) persistentSet(SESSION.access, accessToken);
+  if (!host && refreshToken) persistentSet(SESSION.refresh, refreshToken);
 
   // The draft (including the temporary source helper) is scoped to this tab.
   var draft = load(K.draft, null) || { step: 0, accessKey: "", helperUrl: "", targetUrl: "", source: { tables: 0, users: 0, buckets: 0, objects: 0 }, targetEmpty: null, projectId: "" };
@@ -47,7 +51,7 @@
 
   function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function load(key, fb) { try { return JSON.parse(sessionStorage.getItem(key)) || fb; } catch (_e) { return fb; } }
-  function save() { try { sessionStorage.setItem(K.draft, JSON.stringify(draft)); } catch (_e) {} }
+  function save() { if (host && !host.active()) return; try { sessionStorage.setItem(K.draft, JSON.stringify(draft)); } catch (_e) {} }
   function saveCheckpoint() {
     draft.checkpoint = {
       phases: runState.phases.map(function (phase) { return phase.status === "done"; }),
@@ -76,6 +80,8 @@
     return state;
   }
   function forgetCompletedMigrationInfo() {
+    if (host && !host.active()) return;
+    if (host) host.status("");
     completedMigration = { projectId: draft.projectId, source: draft.source, sourceProvider: sourceProvider(), report: runState, verification: verification, schemaOnly: draft.schemaOnly, sourceRef: helperProjectRef(draft.helperUrl), targetRef: deriveTarget(creds.targetConn)?.ref };
     verification = null;
     preflight = null;
@@ -90,8 +96,22 @@
   /* ---------- auth ---------- */
   function saveTokens(t) { accessToken = t.accessToken || ""; refreshToken = t.refreshToken || refreshToken; persistentSet(SESSION.access, accessToken); persistentSet(SESSION.refresh, refreshToken); }
   function renew() { return Billing.refreshSession(refreshToken).then(function (t) { saveTokens(t); return t; }); }
-  function api(method, args) { args = args || []; return Billing[method].apply(Billing, [accessToken].concat(args)).catch(function (err) { if (!refreshToken || !err || (err.status !== 401 && err.status !== 403)) throw err; return renew().then(function () { return Billing[method].apply(Billing, [accessToken].concat(args)); }); }); }
+  async function api(method, args) {
+    args = args || [];
+    if (host) {
+      var result = await host.request(method, args, host.active);
+      if (!host.active()) throw new Error("Migration session ended.");
+      return result;
+    }
+    try { return await Billing[method].apply(Billing, [accessToken].concat(args)); }
+    catch (err) {
+      if (!refreshToken || !err || (err.status !== 401 && err.status !== 403)) throw err;
+      await renew();
+      return Billing[method].apply(Billing, [accessToken].concat(args));
+    }
+  }
   function signIn(pending) {
+    if (host) return host.signIn();
     if (pending) sessionStorage.setItem(K.pending, pending);
     if (location.origin === "https://nativize.dev") {
       save();
@@ -107,7 +127,7 @@
   }
   function clearAuthParams() { var u = new URL(location.href); var ch = !!u.hash; u.hash = ""; ["code", "access_token", "refresh_token", "provider_token", "expires_at", "expires_in", "token_type", "state", "error", "error_description"].forEach(function (k) { if (u.searchParams.has(k)) { u.searchParams.delete(k); ch = true; } }); if (ch) history.replaceState(null, "", u.pathname + (u.search || "")); }
   function handleAuth() { var t = Billing.parseAuthTokens(location.href); if (t.error) { clearAuthParams(); return Promise.reject(new Error(t.error)); } if (!t.code) return Promise.resolve(); var v = sessionStorage.getItem(K.verifier) || ""; if (!v) { clearAuthParams(); return Promise.reject(new Error("Sign-in check failed. Start again.")); } return Billing.exchangeCodeForSession(t.code, v).then(function (s) { sessionStorage.removeItem(K.verifier); if (!s.accessToken) throw new Error("Sign-in did not return a session."); saveTokens(s); clearAuthParams(); }); }
-  function currentUrl(params) { var u = new URL(location.href); u.hash = ""; u.search = ""; Object.keys(params || {}).forEach(function (k) { u.searchParams.set(k, params[k]); }); return u.toString(); }
+  function currentUrl(params) { var u = new URL(location.href); u.hash = ""; u.search = host ? "?migration=new" : ""; Object.keys(params || {}).forEach(function (k) { u.searchParams.set(k, params[k]); }); return u.toString(); }
   function checkout(planId) {
     if (checkoutPending) return;
     checkoutPending = true;
@@ -126,7 +146,7 @@
       '<p class="lead">Use the GitHub account linked to your Nativize plan or migration credit.</p>' +
       (err ? note("err", esc(err)) : "") +
       '<button class="btn btn-primary" id="migSignin">Sign in with GitHub</button></div>' + transferRoute() + '</section>';
-    document.getElementById("migSignin").onclick = function () {
+    byId("migSignin").onclick = function () {
       var button = this;
       button.disabled = true;
       button.textContent = "Opening GitHub…";
@@ -135,8 +155,9 @@
   }
 
   /* ---------- shared chrome ---------- */
-  var STEPS = ["Source", "Destination", "Review", "Transfer", "Results"];
+  var STEPS = host ? ["Connect", "Supabase", "Review", "Migrate", "Done"] : ["Source", "Destination", "Review", "Transfer", "Results"];
   function head(sub) {
+    if (host) return sub ? '<p class="migration-summary">' + esc(sub) + '</p>' : "";
     return '<div class="mig-top"><div class="mig-title"><a class="mig-back" href="/migration/">Nativize Migration</a>' +
       '<h1>' + (root.dataset.view === "project" ? 'Migration history' : sourceLabel() + ' to Supabase') + '</h1>' +
       (sub ? '<p>' + esc(sub) + '</p>' : '') + '</div><nav class="mig-top-links" aria-label="Migration navigation">' +
@@ -220,31 +241,31 @@
       safePanel() +
       '<div class="mig-actions"><a class="btn btn-ghost" href="/migration/">Cancel</a><span class="spacer"></span>' + nextAction + '</div></div>';
     root.innerHTML = head() + progress(0) + body;
-    var source = document.getElementById("migrationSource");
+    var source = byId("migrationSource");
     if (source) source.onchange = function () {
       draft.sourceProvider = this.value;
       draft.accessKey = ""; draft.helperUrl = ""; draft.source = null;
       draft.targetUrl = ""; draft.targetEmpty = null; creds = { targetConn: "", targetKey: "" };
-      save(); render(); document.getElementById("migrationSource").focus();
+      save(); render(); byId("migrationSource").focus();
     };
-    var gen = document.getElementById("mhGen"); if (gen) gen.onclick = function () { draft.accessKey = Helper.randomKey(); save(); render(); toast("Your unique helper code is ready"); };
-    var regen = document.getElementById("mhRegen"); if (regen) regen.onclick = function () { if (!confirm("Generate a new key? You'll need to paste and redeploy the helper code again.")) return; draft.accessKey = Helper.randomKey(); draft.source = { tables: 0, users: 0, buckets: 0, objects: 0 }; save(); render(); };
-    var cp = document.querySelector("[data-copy-code]"); if (cp) cp.onclick = function () { navigator.clipboard.writeText(code).then(function () { toast("Helper code copied"); }).catch(function () { root.querySelector(".mig-reveal").open = true; toast("Copy the code from the preview"); }); };
-    var urlEl = document.getElementById("mhUrl"); if (urlEl) urlEl.oninput = function () {
+    var gen = byId("mhGen"); if (gen) gen.onclick = function () { draft.accessKey = Helper.randomKey(); save(); render(); toast("Your unique helper code is ready"); };
+    var regen = byId("mhRegen"); if (regen) regen.onclick = function () { if (!confirm("Generate a new key? You'll need to paste and redeploy the helper code again.")) return; draft.accessKey = Helper.randomKey(); draft.source = { tables: 0, users: 0, buckets: 0, objects: 0 }; save(); render(); };
+    var cp = root.querySelector("[data-copy-code]"); if (cp) cp.onclick = function () { navigator.clipboard.writeText(code).then(function () { toast("Helper code copied"); }).catch(function () { root.querySelector(".mig-reveal").open = true; toast("Copy the code from the preview"); }); };
+    var urlEl = byId("mhUrl"); if (urlEl) urlEl.oninput = function () {
       draft.helperUrl = this.value.trim(); draft.source = null; draft.targetEmpty = null; save();
-      document.getElementById("mhNext").hidden = true;
-      document.getElementById("mhTest").hidden = false;
+      byId("mhNext").hidden = true;
+      byId("mhTest").hidden = false;
     };
-    var testEl = document.getElementById("mhTest"); if (testEl) testEl.onclick = testSource;
-    var nextEl = document.getElementById("mhNext"); if (nextEl) nextEl.onclick = function () { draft.step = 1; save(); render(); };
+    var testEl = byId("mhTest"); if (testEl) testEl.onclick = testSource;
+    var nextEl = byId("mhNext"); if (nextEl) nextEl.onclick = function () { draft.step = 1; save(); render(); };
   }
   function step(n, title, body) { return '<div class="mig-step"><div class="n">' + n + '</div><div class="body"><h4>' + esc(title) + '</h4><div class="body-copy">' + body + "</div></div></div>"; }
 
   // Ping the helper directly from the browser (it is CORS-enabled + key-gated).
   function testSource() {
     if (!draft.accessKey) { renderConnect("Generate your helper code first (Step 2)."); return; }
-    var btn = document.getElementById("mhTest");
-    var url = (document.getElementById("mhUrl").value || "").trim();
+    var btn = byId("mhTest");
+    var url = (byId("mhUrl").value || "").trim();
     var key = draft.accessKey;
     if (!helperProjectRef(url)) { renderConnect("Enter the HTTPS URL for your migrate-helper function."); return; }
     draft.helperUrl = url; save();
@@ -299,7 +320,7 @@
     root.innerHTML = head() + progress(1) + body;
     var sandbox = root.querySelector("#migrationSandbox");
     if (sandbox) sandbox.onchange = function () { draft.schemaOnly = this.checked; if (this.checked) creds.targetKey = ""; draft.targetEmpty = null; preflight = null; save(); renderTarget(); };
-    var connEl = document.getElementById("tgConn");
+    var connEl = byId("tgConn");
     connEl.oninput = function () {
       creds.targetConn = this.value.trim();
       preflight = null;
@@ -308,25 +329,25 @@
       if (d) { if (!hint) { hint = document.createElement("div"); hint.className = "mig-note ok"; hint.style.margin = "8px 0 0"; connEl.parentNode.appendChild(hint); } hint.innerHTML = "✓ Project detected: <b>" + esc(d.ref) + "</b> — we\'ll fill in the rest."; }
       else if (hint) hint.remove();
     };
-    var keyEl = document.getElementById("tgKey"); if (keyEl) keyEl.oninput = function () { creds.targetKey = this.value.trim(); };
-    document.getElementById("tgTest").onclick = testTarget;
+    var keyEl = byId("tgKey"); if (keyEl) keyEl.oninput = function () { creds.targetKey = this.value.trim(); };
+    byId("tgTest").onclick = testTarget;
     if (!resume) {
-      document.getElementById("tgBack").onclick = function () { draft.step = 0; save(); render(); };
-      document.getElementById("tgNext").onclick = function () { if (draft.targetEmpty !== null) { draft.step = 2; save(); render(); } };
+      byId("tgBack").onclick = function () { draft.step = 0; save(); render(); };
+      byId("tgNext").onclick = function () { if (draft.targetEmpty !== null) { draft.step = 2; save(); render(); } };
     }
   }
   function testTarget() {
     if (!accessToken) { signIn("target"); return; }
-    var btn = document.getElementById("tgTest");
-    var conn = (document.getElementById("tgConn").value || "").trim();
-    var keyEl = document.getElementById("tgKey");
+    var btn = byId("tgTest");
+    var conn = (byId("tgConn").value || "").trim();
+    var keyEl = byId("tgKey");
     if (!/^postgres(ql)?:\/\/.+@.+/.test(conn)) { renderTarget("Paste your Supabase Postgres connection string (from the Connect button in your dashboard)."); return; }
     var derived = deriveTarget(conn);
     if (!derived) { renderTarget("Couldn\'t read your project ref from that string. Copy the full connection string from Supabase → Connect."); return; }
     if (sameSourceProject(derived)) { renderTarget("Choose a different Supabase project. The source and destination must be separate."); return; }
     if (needsStorageKey() && !(keyEl && keyEl.value.trim())) { renderTarget("Add your secret key so we can copy your storage files, or it will be skipped."); return; }
     if (draft.checkpoint && derived.url !== draft.targetUrl) { renderTarget("Use the original destination Supabase project to resume."); return; }
-    if (!draft.checkpoint && !document.getElementById("tgBlank").checked) { renderTarget("Please confirm the target project is fresh / empty."); return; }
+    if (!draft.checkpoint && !byId("tgBlank").checked) { renderTarget("Please confirm the target project is fresh / empty."); return; }
     creds.targetConn = conn; if (keyEl) creds.targetKey = keyEl.value.trim(); draft.targetUrl = derived.url; save();
     btn.disabled = true; btn.textContent = "Testing…";
     api("runMigrationStep", [{ phase: "test", sourceProvider: sourceProvider(), schemaOnly: !!draft.schemaOnly, projectId: draft.projectId, helperUrl: draft.helperUrl, helperKey: draft.accessKey, targetConn: conn, targetUrl: derived.url }])
@@ -359,8 +380,8 @@
       '<p class="lead">You’ll need migration access before testing your Supabase connection.</p>' +
       (err ? note("warn", esc(err)) : "") + paywall() +
       '<div class="mig-actions"><button class="btn btn-ghost" id="accessBack">Back to source</button><button class="btn btn-glass" id="reloadAccess">Check access again</button></div></div>';
-    document.getElementById("accessBack").onclick = function () { draft.step = 0; save(); render(); };
-    document.getElementById("reloadAccess").onclick = function () { this.disabled = true; loadAccess(); };
+    byId("accessBack").onclick = function () { draft.step = 0; save(); render(); };
+    byId("reloadAccess").onclick = function () { this.disabled = true; loadAccess(); };
     bindCheckout();
   }
   function renderReview(err) {
@@ -399,7 +420,7 @@
     if (limit) limit.oninput = function () {
       draft.storageLimitMiB = this.validity.valid ? this.value : "";
       preflight = null; save();
-      document.getElementById("preflightResult").textContent = "Run preflight again to check this limit.";
+      byId("preflightResult").textContent = "Run preflight again to check this limit.";
       var start = root.querySelector("#rvStart"); if (start) start.disabled = false;
     };
     var background = root.querySelector("#rvBackground");
@@ -410,17 +431,17 @@
     if (preflightButton) preflightButton.onclick = function () {
       if (!deriveTarget(creds.targetConn)) { draft.step = 1; return renderTarget("Reconnect your destination to run preflight."); }
       this.disabled = true;
-      var panel = document.getElementById("preflightResult");
+      var panel = byId("preflightResult");
       panel.textContent = "Checking the source and destination…";
       var start = root.querySelector("#rvStart"); if (start) start.disabled = true;
       api("runMigrationStep", [step4Payload({ phase: "preflight" })]).then(function (result) { preflight = result; if (result.unsafeRetry && !draft.schemaOnly) draft.background = false; renderReview(); })
         .catch(function (e) { renderReview("Preflight could not finish: " + e.message); });
     };
     if (preflight && preflight.blocked && root.querySelector("#rvStart")) root.querySelector("#rvStart").disabled = true;
-    document.getElementById("rvBack").onclick = function () { draft.step = 1; save(); render(); };
-    var si = document.getElementById("rvSignin"); if (si) si.onclick = function () { signIn("review"); };
-    var st = document.getElementById("rvStart"); if (st) st.onclick = startMigration;
-    var name = document.getElementById("migrationName"); if (name) name.oninput = function () { draft.name = this.value; save(); };
+    byId("rvBack").onclick = function () { draft.step = 1; save(); render(); };
+    var si = byId("rvSignin"); if (si) si.onclick = function () { signIn("review"); };
+    var st = byId("rvStart"); if (st) st.onclick = startMigration;
+    var name = byId("migrationName"); if (name) name.oninput = function () { draft.name = this.value; save(); };
     bindCheckout();
   }
   function stat(v, l) { return '<div class="mig-stat"><b>' + v + "</b><span>" + esc(l) + "</span></div>"; }
@@ -479,6 +500,10 @@
       running: false
     };
   }
+  function showBackgroundJob(id) {
+    if (host) return host.background(id);
+    location.assign("/migration/project/?id=" + encodeURIComponent(id));
+  }
   function startMigration() {
     if (preflight && preflight.blocked) return renderReview("Resolve the preflight blockers before starting.");
     var destination = deriveTarget(creds.targetConn);
@@ -487,7 +512,7 @@
     if ((sourceProvider() === "supabase-src" || draft.schemaOnly) && !draft.projectId && (draft.targetEmpty !== true || draft.targetUrl !== destination.url)) {
       draft.step = 1; renderTarget("Test your fresh destination before starting."); return;
     }
-    var btn = document.getElementById("rvStart"); if (btn) { btn.disabled = true; btn.textContent = "Preparing…"; }
+    var btn = byId("rvStart"); if (btn) { btn.disabled = true; btn.textContent = "Preparing…"; }
     (draft.projectId ? Promise.resolve({ id: draft.projectId }) : api("createMigrationProject", [{ name: (draft.name || "").trim() || sourceLabel() + " to Supabase", source: sourceProvider(), target: "supabase", targetProjectRef: destination.ref }]))
       .then(function (created) {
         var id = Array.isArray(created) ? (created[0] && created[0].id) : created.id;
@@ -497,9 +522,9 @@
           save();
           return api("runMigrationStep", [step4Payload({ phase: "background_start", notify: !!draft.notify && jobCapability.emailAvailable })]).then(function () {
             creds = { targetConn: "", targetKey: "" }; sessionStorage.removeItem(K.draft);
-            location.assign("/migration/project/?id=" + encodeURIComponent(id));
+            showBackgroundJob(id);
           }).catch(function (error) {
-            if (error.status === 409) { sessionStorage.removeItem(K.draft); location.assign("/migration/project/?id=" + encodeURIComponent(id)); return; }
+            if (error.status === 409) { sessionStorage.removeItem(K.draft); showBackgroundJob(id); return; }
             draft.step = 2; draft.background = false; save(); throw error;
           });
         }
@@ -644,10 +669,11 @@
   }
 
   function renderRun() {
+    if (host) host.status(runState.error || runState.paused ? "Paused" : runState.pct >= 100 ? "Review" : runState.pct + "%");
     if (root.dataset.rendered !== "run") { root.innerHTML = head("Sit back — this runs automatically and resumes safely if a step retries.") + progress(3) + '<div class="mig-sheet" id="runPanel"></div>'; root.dataset.rendered = "run"; }
     var active = -1; runState.phases.forEach(function (p, i) { if (p.status === "active" || p.status === "err") active = i; });
     runState.phase = active < 0 ? runState.phases.length : active;
-    var panel = document.getElementById("runPanel");
+    var panel = byId("runPanel");
     var status = runState.paused || runState.error ? "Paused" : runState.pauseRequested ? "Pausing after the current batch…" : runState.pct >= 100 ? "Wrapping up…" : "Keep this tab open while migrating";
     var controls = runState.running && runState.pct < 100 ? '<button class="btn btn-glass" id="runPause"' + (runState.pauseRequested ? ' disabled' : '') + '>Pause after this batch</button>' :
       runState.error || runState.paused ? '<button class="btn btn-primary" id="runRetry">' + (runState.error ? 'Retry this step' : 'Resume migration') + '</button>' : '';
@@ -660,8 +686,8 @@
       (runState.warnings.length ? '<details class="mig-warns"><summary>' + num(runState.warnings.length) + ' notes / items to review</summary><ul>' + runState.warnings.slice(0, 60).map(function (w) { return "<li>" + esc(w) + "</li>"; }).join("") + "</ul></details>" : "") +
       (runState.error ? note("err", "<b>Paused:</b> " + esc(runState.error)) : "") +
       (controls ? '<div class="mig-actions">' + controls + '</div>' : '');
-    var rr = document.getElementById("runRetry"); if (rr) rr.onclick = runEngine;
-    var pause = document.getElementById("runPause");
+    var rr = byId("runRetry"); if (rr) rr.onclick = runEngine;
+    var pause = byId("runPause");
     if (pause) pause.onclick = function () { runState.pauseRequested = true; renderRun(); };
   }
 
@@ -687,19 +713,19 @@
       '<div class="mig-actions"><button class="btn btn-ghost" id="finishWithMissingFiles" data-file-action>Finish with files skipped</button>' +
       '<button class="btn btn-glass" id="downloadMigrationReport" data-file-action>Download report</button><span class="spacer"></span>' +
       '<button class="btn btn-primary" id="retryMissingFiles" data-file-action>Retry failed files</button></div></div>';
-    var search = document.getElementById("fileSearch");
+    var search = byId("fileSearch");
     var fileLimit = 50;
     function showFiles() {
       var query = String(search.value || "").trim().toLowerCase();
       var matches = runState.failedFiles.filter(function (file) { return (file.bucket_id + "/" + file.name).toLowerCase().includes(query); });
       var visible = matches.slice(0, fileLimit);
-      var container = document.getElementById("fileResults");
+      var container = byId("fileResults");
       container.innerHTML = visible.map(function (file, i) {
         return '<div class="mig-list-row"><div><strong>' + esc(file.bucket_id + "/" + file.name) + '</strong><p>' + esc(file.reason) +
           '</p></div><button class="btn btn-glass" data-file-action data-file-index="' + i + '" aria-label="Retry ' + esc(file.name) + '">Retry file</button></div>';
       }).join("") || '<p class="mig-empty">No matching files.</p>';
-      document.getElementById("fileCount").textContent = num(visible.length) + " of " + num(matches.length) + " matching files";
-      var more = document.getElementById("moreFailedFiles");
+      byId("fileCount").textContent = num(visible.length) + " of " + num(matches.length) + " matching files";
+      var more = byId("moreFailedFiles");
       more.hidden = visible.length >= matches.length;
       more.onclick = function () { fileLimit += 50; showFiles(); };
       container.querySelectorAll("[data-file-index]").forEach(function (button) {
@@ -708,11 +734,11 @@
     }
     search.oninput = function () { fileLimit = 50; showFiles(); };
     showFiles();
-    document.getElementById("downloadMigrationReport").onclick = function () { downloadReport(runState); };
-    document.getElementById("finishWithMissingFiles").onclick = function () {
+    byId("downloadMigrationReport").onclick = function () { downloadReport(runState); };
+    byId("finishWithMissingFiles").onclick = function () {
       if (confirm("Continue without these files? You can still copy them manually.")) { if (root.dataset.inspection === "on") renderVerifyGate(); else finishMigration(); }
     };
-    document.getElementById("retryMissingFiles").onclick = function () { beginFileRetry(runState.failedFiles.slice(), this); };
+    byId("retryMissingFiles").onclick = function () { beginFileRetry(runState.failedFiles.slice(), this); };
     function beginFileRetry(files, button) {
       if (runState.retryingFiles) return;
       root.querySelectorAll("[data-file-action]").forEach(function (control) { control.disabled = true; });
@@ -790,12 +816,12 @@
       (!draft.schemaOnly && draft.targetEmpty === true ? '<button type="button" class="btn btn-glass" id="finalSync">Run final sync</button>' : '') +
       '<span class="spacer"></span><button type="button" class="btn btn-primary" id="verifyFinish">' + (verification ? 'Finish and clear access' : 'Finish without verification') + '</button></div>' +
       '<p id="verifyStatus" role="status" class="mig-muted"></p></div>';
-    var finish = document.getElementById("verifyFinish"), verifyButton = document.getElementById("verifyTransfer"), syncButton = root.querySelector("#finalSync"), fixtures = root.querySelector("#sandboxFixtures");
+    var finish = byId("verifyFinish"), verifyButton = byId("verifyTransfer"), syncButton = root.querySelector("#finalSync"), fixtures = root.querySelector("#sandboxFixtures");
     function lock(locked) { finish.disabled = verifyButton.disabled = locked; if (syncButton) syncButton.disabled = locked; if (fixtures) fixtures.disabled = locked; }
     finish.onclick = function () { lock(true); finishMigration(); };
     if (fixtures) fixtures.onclick = async function () {
       lock(true);
-      var status = document.getElementById("verifyStatus"); status.textContent = "Inspecting the sandbox schema…";
+      var status = byId("verifyStatus"); status.textContent = "Inspecting the sandbox schema…";
       try {
         var result = await api("runMigrationStep", [step4Payload({ phase: "sandbox_fixtures", fixtureCount: 5 })]);
         if (!result.seeded || typeof result.sql !== "string") { status.textContent = "No compatible tables for starter fixtures. Add synthetic rows manually to your sandbox."; return; }
@@ -807,7 +833,7 @@
     verifyButton.onclick = async function () {
       if (verificationBusy || finalSyncBusy) return;
       verificationBusy = true; lock(true); verification = null;
-      var status = document.getElementById("verifyStatus");
+      var status = byId("verifyStatus");
       try {
         verification = await verifyProjects(step4Payload(), status); renderVerifyGate();
       } catch (e) { renderVerifyGate("Verification could not finish: " + e.message); }
@@ -816,7 +842,7 @@
     if (syncButton) syncButton.onclick = async function () {
       if (finalSyncBusy || verificationBusy || !confirm("Pause writes in your source app and keep writes off on the destination. Final sync re-copies supported rows and files and adds new accounts. It skips deletions, changes to existing accounts, and unsupported tables. Have you stopped writes?")) return;
       finalSyncBusy = true; lock(true); verification = null;
-      var status = document.getElementById("verifyStatus");
+      var status = byId("verifyStatus");
       var checkpoint = runState.finalSync || { phase: 0, cursor: {}, tables: runState.tableNames };
       try {
         var phases = ["sync_plan", "auth", "sync_data", "storage"];
@@ -842,8 +868,8 @@
     if (runState.finishing || runState.retryingFiles) return;
     runState.finishing = true;
     root.querySelectorAll("[data-file-action]").forEach(function (control) { control.disabled = true; });
-    var finishButton = document.getElementById("finishWithMissingFiles");
-    var retryButton = document.getElementById("retryMissingFiles");
+    var finishButton = byId("finishWithMissingFiles");
+    var retryButton = byId("retryMissingFiles");
     if (finishButton) finishButton.disabled = true;
     if (retryButton) retryButton.disabled = true;
     return api("updateMigrationStatus", [draft.projectId, "test"])
@@ -902,7 +928,15 @@
         next.map(function (c, i) { return checkItem("nxt" + i, c[0], c[1]); }).join("") +
       '<div class="mig-actions"><a class="btn btn-ghost" href="/migration/project/">Migration history</a><a class="btn btn-glass" href="/migration/tools/?source=' + encodeURIComponent(doneData.sourceRef || '') + '&amp;target=' + encodeURIComponent(doneData.targetRef || '') + '">Switch-over tools</a><span class="spacer"></span><a class="btn btn-primary" href="/app/">Build a native app</a></div></div>';
     root.innerHTML = head() + progress(4) + body;
-    var download = document.getElementById("downloadMigrationReport");
+    if (host) {
+      var restart = document.createElement("button");
+      restart.type = "button";
+      restart.className = "btn btn-glass";
+      restart.textContent = "New migration";
+      restart.onclick = host.startNew;
+      root.querySelector(".mig-actions").prepend(restart);
+    }
+    var download = byId("downloadMigrationReport");
     if (download) download.onclick = function () { downloadReport(report); };
     root.querySelectorAll(".mig-check-item input").forEach(function (b) {
       var key = "nz_mig_done_" + doneData.projectId + "_" + b.id;
@@ -931,8 +965,8 @@
       '<div class="mig-filters"><div class="mig-field"><label for="projectSearch">Search migrations</label><input type="search" id="projectSearch" placeholder="Name or destination project ref"></div>' +
       '<div class="mig-field"><label for="projectFilter">Status</label><select id="projectFilter"><option value="all">All statuses</option><option value="active">In progress</option><option value="done">Complete</option></select></div></div>' +
       '<div id="projectResults" class="mig-list"></div><p id="projectCount" class="mig-muted" role="status"></p><a class="btn btn-glass" href="/migration/tools/">Migration tools</a></section>';
-    var search = document.getElementById("projectSearch");
-    var filter = document.getElementById("projectFilter");
+    var search = byId("projectSearch");
+    var filter = byId("projectFilter");
     function showProjects() {
       var query = String(search.value || "").trim().toLowerCase();
       var status = filter.value || "all";
@@ -944,15 +978,15 @@
         return '<a class="mig-list-row mig-project-row" href="/migration/project/?id=' + encodeURIComponent(p.id) + '"><div><strong>' + esc(p.name) +
           '</strong><p>' + projectRoute(p) + ' · ' + esc(displayDate(p.updated_at || p.created_at)) + '</p></div>' + statusLabel(p) + '</a>';
       });
-      document.getElementById("projectResults").innerHTML = items.join("") || '<p class="mig-empty">' + (list.length ? 'No migrations match these filters.' : 'No migrations yet. Completed and in-progress transfers will show here.') + '</p>';
-      document.getElementById("projectCount").textContent = list.length >= 50 ? num(matching.length) + " of your latest 50 migrations" : num(matching.length) + " migrations";
+      byId("projectResults").innerHTML = items.join("") || '<p class="mig-empty">' + (list.length ? 'No migrations match these filters.' : 'No migrations yet. Completed and in-progress transfers will show here.') + '</p>';
+      byId("projectCount").textContent = list.length >= 50 ? num(matching.length) + " of your latest 50 migrations" : num(matching.length) + " migrations";
     }
     search.oninput = filter.onchange = showProjects;
     showProjects();
   }
   function initProject() {
     var oldPath = location.pathname.match(/^\/migration\/([0-9a-f-]{36})/i);
-    var id = oldPath ? oldPath[1] : new URLSearchParams(location.search).get("id");
+    var id = host ? host.projectId : oldPath ? oldPath[1] : new URLSearchParams(location.search).get("id");
     function showError(e) {
       root.innerHTML = head() + '<section class="mig-sheet mig-wide"><h2>Could not load migration</h2>' + note("err", esc(e.message)) + '<a class="btn btn-glass" href="/migration/project/">Migration history</a></section>';
     }
@@ -971,7 +1005,7 @@
       var form = root.querySelector("#historyVerify");
       if (form) form.onsubmit = async function (event) {
         event.preventDefault();
-        var status = document.getElementById("historyVerifyStatus"), results = document.getElementById("historyVerifyResult");
+        var status = byId("historyVerifyStatus"), results = byId("historyVerifyResult");
         var fields = this.elements, button = this.querySelector("button"), dest = deriveTarget(fields.destination.value);
         if (!helperProjectRef(fields.helper.value) || !dest || dest.ref !== p.target_project_ref) { status.textContent = "Use your source helper URL and the original destination connection."; return; }
         button.disabled = true; results.replaceChildren();
@@ -995,10 +1029,11 @@
   }
 
   function pollJob(projectId, cancel) {
-    var container = document.getElementById("backgroundProgress");
+    var container = byId("backgroundProgress");
     if (!container) return;
     api("runMigrationStep", [{ phase: cancel ? "background_cancel" : "background_status", projectId: projectId }]).then(function (result) {
       var job = result.job;
+      if (host) host.jobStatus(projectId, job && job.status);
       if (!job) return;
       var active = job.status === "queued" || job.status === "running";
       var labels = { queued: "Queued", running: "Running", done: "Copy finished", review: "Copy finished with notes", failed: "Stopped after retries", expired: "Expired", cancelled: "Cancelled" };
@@ -1015,7 +1050,11 @@
       if (btn) btn.onclick = function () { this.disabled = true; pollJob(projectId, true); };
       if (done) done.onclick = function () {
         this.disabled = true;
-        api("updateMigrationStatus", [projectId, "done"]).then(function () { done.hidden = true; message.textContent = "Marked reviewed."; }).catch(function () { message.textContent = "Could not update project status."; done.disabled = false; });
+        api("updateMigrationStatus", [projectId, "done"]).then(function () {
+          if (host) host.jobStatus(projectId, null);
+          done.hidden = true;
+          message.textContent = "Marked reviewed.";
+        }).catch(function () { message.textContent = "Could not update project status."; done.disabled = false; });
       };
       if (active) setTimeout(function () { if (container.isConnected) pollJob(projectId); }, 4000);
     }).catch(function () { container.textContent = "Could not refresh background progress. Reload this page to try again."; });
@@ -1035,7 +1074,7 @@
     draft.step = 0; return renderConnect(err);
   }
 
-  if (root.dataset.view === "wizard" && !draft.projectId && !draft.sourceProvider && !draft.helperUrl && draft.step === 0 && new URLSearchParams(location.search).get("source") === "supabase") {
+  if (root.dataset.view === "wizard" && !draft.projectId && !draft.sourceProvider && !draft.helperUrl && draft.step === 0 && (host ? host.source : new URLSearchParams(location.search).get("source")) === "supabase") {
     draft.sourceProvider = "supabase-src";
     save();
   }
@@ -1055,7 +1094,8 @@
     render(message);
   }
 
-  handleAuth().then(function () {
+  (host ? Promise.resolve() : handleAuth()).then(function () {
+    if (host) { accessToken = host.token(); return; }
     if (!accessToken && refreshToken) return renew();
   }).then(function () {
     if (!accessToken) { renderSignIn(); return; }
@@ -1063,4 +1103,4 @@
     // same Supabase user ID used by Stripe for Max and one-time purchases.
     return api("migrationAccess").then(function (a) { access = a; launchAuthenticatedApp(); });
   }).catch(function (e) { renderSignIn(e && e.message ? e.message : "Could not verify your GitHub session. Please sign in again."); });
-})();
+});

@@ -1,0 +1,66 @@
+/* Quick Setup shares the Studio rail and the live project canvas. */
+.setup-open #workbenchHeading, .setup-open #studioNative > .studio-lead,
+.setup-open #studioBottomAction, .setup-start .workbench-canvas,
+.setup-start .studio-bottom, .setup-actions:empty {display:none}
+.setup-open .workbench-controls {
+  display:flex; flex-direction:column; padding:clamp(20px,4vw,60px);
+  overflow:auto; min-height:0;
+}
+.setup-open .workbench-controls::before, .setup-open .workbench-controls::after {
+  content:""; flex:1 0 0;
+}
+.setup-open .workbench-controls::after {flex-grow:1.35}
+.setup-open .workbench-controls > :is(#studioView,#studioNative,.setup-actions) {
+  margin-inline:auto; width:100%; max-width:440px; flex:none;
+}
+.setup-open #studioView {gap:18px; overflow-wrap:anywhere}
+.setup-open #studioNative {margin-top:18px}
+.setup-open .setup-question {
+  font-size:clamp(26px,2.3vw,34px); font-weight:580; line-height:1.13;
+  letter-spacing:-.04em; text-wrap:balance; outline:none;
+}
+.setup-open .studio-lead {font-size:15px; line-height:1.55}
+.setup-open .studio-choice {min-height:60px; font-size:15px}
+.setup-open .studio-choice .ic {width:21px;height:21px}
+.setup-open .studio-choice.is-on::after {content:"";width:5px;height:10px;transform:rotate(45deg);border:solid var(--wb-accent);border-width:0 2px 2px 0;margin-left:3px}
+.setup-open .studio-field > :is(input,legend,label) {font-size:14px}
+.setup-open .studio-field > input, .setup-open .studio-input {min-height:44px}
+.setup-open .studio-hint {font-size:13px}
+.setup-open .studio-safety {align-items:center}
+.setup-open .workbench-primary {min-height:46px;border-radius:10px}
+.setup-progress {display:grid; grid-template-columns:1fr auto; align-items:center; gap:8px; margin-bottom:10px; color:var(--wb-muted); font-size:13px}
+.setup-progress button {margin-right:-8px;min-height:44px}
+.setup-progress div {grid-column:1/-1; display:flex;gap:5px}
+.setup-progress i {flex:1; height:3px; border-radius:3px; background:var(--wb-edge)}
+.setup-progress .filled {background:var(--wb-accent)}
+.setup-actions {display:flex;flex-wrap:wrap;gap:10px; margin-top:26px}
+.setup-actions .workbench-primary {flex:1}
+.setup-actions [data-key=setup-customize] {width:100%}
+.setup-intents label {display:flex;align-items:center;gap:14px;cursor:pointer;padding:16px 4px;border-bottom:1px solid var(--wb-line)}
+.setup-intents input {width:18px;height:18px;flex:none;margin:0;accent-color:var(--wb-accent)}
+.setup-intents b {font-size:15px;font-weight:540}
+.setup-intents small {display:block;color:var(--wb-muted);font-size:13px;margin-top:2px}
+.setup-intents label:has(:checked) b {color:var(--wb-accent)}
+.setup-summary button {display:grid;width:100%;grid-template-columns:80px 1fr auto; gap:10px; align-items:center; text-align:left; background:none; border:0; border-bottom:1px solid var(--wb-line); min-height:48px; padding:10px 0; font-size:14px; color:var(--wb-muted)}
+.setup-summary b {font-weight:500;color:var(--wb-text);overflow-wrap:anywhere}
+.setup-summary button:hover b, .setup-intents label:hover b {color:var(--wb-accent)}
+@media (min-width:821px) {
+  .setup-open .workbench-grid {grid-template-columns:minmax(405px,45%) minmax(0,1fr)}
+  .setup-open .workbench-rail {display:flex;overflow:hidden}
+  .setup-start .workbench-grid {grid-template-columns:1fr}
+  .setup-start .workbench-rail {border:0}
+}
+@media (max-width:820px) {
+  .setup-open .workbench-repo {display:none}
+  .setup-open .workbench-project {max-width:100%}
+  .setup-open .workbench-controls {padding:18px 22px 28px}
+  .setup-open .workbench-controls:has([data-step="4"]) #studioView {gap:12px}
+  .setup-open .workbench-controls:has([data-step="4"]) .setup-progress {margin-bottom:0}
+  .setup-open .workbench-controls:has([data-step="4"]) .setup-actions {margin-top:8px}
+  .setup-open .setup-actions:not(:empty) {position:sticky;bottom:-28px;background:var(--wb-page);padding:12px 0;margin-bottom:-12px;z-index:1}
+  .setup-open .workbench-controls {scroll-padding-bottom:88px}
+  .setup-open .studio-field input {font-size:16px}
+  .setup-open .studio-repos {max-height:42dvh}
+  .setup-open .studio-bottom {justify-content:center}
+  .setup-open .workbench-button {min-height:44px}
+}

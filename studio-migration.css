@@ -1,0 +1,52 @@
+/* Match the builder without restyling the standalone wizard. */
+.migration-open :is(.studio-bottom, .studio-strip, .workbench-context, .studio-chip, .workbench-actions) { display: none; }
+#studioMigration { min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--wb-page); }
+.migration-toolbar { display: flex; flex: 1; justify-content: space-between; align-items: center; gap: 4px; }
+#migrationBack { margin-left: 16px; }
+#migrationStatus { color: var(--wb-good); font-variant-numeric: tabular-nums; }
+#studioMigration .migration-main {
+  --text: var(--wb-text); --muted: var(--wb-muted); --muted-2: var(--wb-muted); --border: var(--wb-line); --border-strong: var(--wb-edge);
+  --workspace-panel: var(--wb-dock); --workspace-field: var(--wb-field); --workspace-line: var(--wb-edge);
+  --workspace-accent: var(--wb-accent); --workspace-muted: var(--wb-muted);
+  min-height: 0; padding: 28px 0 60px; outline: none;
+}
+#studioMigration .migration-shell { width: min(984px, calc(100% - 40px)); }
+#studioMigration .mig-sheet { border-radius: 14px; padding: clamp(18px, 3vw, 32px); border-color: var(--wb-line); }
+#studioMigration h2 { font-size: 23px; font-weight: 580; letter-spacing: -.035em; outline: none; }
+#studioMigration .mig-sheet .lead { font-size: 15px; }
+#studioMigration .mig-stepper { top: 20px; }
+#studioMigration .mig-stepper .seg { padding-inline: 0; background: transparent; }
+#studioMigration .seg .dot { background: var(--wb-field); border-color: var(--wb-edge); }
+#studioMigration .seg.active .dot, #studioMigration .btn-primary { background: var(--wb-accent); color: var(--wb-ink); box-shadow: none; border-color: transparent; }
+#studioMigration .seg.done .dot { color: var(--wb-good); border-color: transparent; background: #183228; }
+#studioMigration .btn { border-radius: 9px; font: 550 14px/1.35 Geist, system-ui, sans-serif; padding: 10px 16px; letter-spacing: -.01em; }
+#studioMigration .btn:hover { transform: none; filter: brightness(1.08); }
+#studioMigration .btn::before { display: none; }
+#studioMigration .mig-step .n { color: var(--wb-muted); background: var(--wb-control); border: none; }
+#studioMigration .mig-step .body-copy, #studioMigration .mig-step .body-copy p { font-size: 14px; overflow-wrap: anywhere; }
+#studioMigration :is(.mig-field,.mig-conn,.mig-step,.body,.body-copy,.mig-pay-card) { min-width: 0; }
+#studioMigration .mig-field :is(input, select, textarea) { border-radius: 8px; border-color: var(--wb-edge); font-size: 15px; }
+#studioMigration .migration-summary { grid-column: 1 / -1; color: var(--wb-muted); font-size: 14px; }
+#studioMigration .mig-run-pct { letter-spacing: -.04em; }
+#studioMigration .mig-bar i { background: var(--wb-accent); }
+@media (max-width:820px) {
+  .studio-workbench .workbench-migration { display: inline-flex; }
+  .workbench-migration svg { display:none; }
+  .studio-workbench .workbench-brand:has(+ [hidden]) .workbench-wordmark-suffix { display:none; }
+  .migration-open .workbench-brand { display: none; }
+  #migrationBack { margin-left: -8px; }
+  .migration-toolbar .workbench-seg button { min-height: 38px; }
+  #studioMigration .migration-main { padding-top: 12px; }
+  #studioMigration .migration-shell { width: calc(100% - 24px); }
+  #studioMigration .mig-stepper { position: static; display: flex; align-items: center; justify-content: space-between; }
+  #studioMigration .seg { display: flex; flex-direction: column; flex: 1; gap: 5px; }
+  #studioMigration .seg .lbl { display: block; font-size: 11px; }
+  #studioMigration h2 { font-size: 21px; }
+  #studioMigration .mig-field :is(input,select,textarea) { font-size:16px; }
+}
+@media (max-width:480px) {
+  .studio-workbench:not(.migration-open) .workbench-brand:has(+ [hidden]) span { display:none; }
+  .studio-workbench .workbench-actions { padding-left: 2px; }
+  #studioMigration .mig-actions { flex-wrap: wrap; }
+  #studioMigration .mig-actions .btn { padding-inline: 11px; }
+}

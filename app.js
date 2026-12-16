@@ -48,9 +48,22 @@
     store(key, attempts);
   }
 
-  var savedCfg = load(K.cfg, {});
   var savedToken = loadText(K.token);
   var supabaseAccess = loadPersistentText(K.supabaseAccess);
+  var suffix = NativizeSetup.accountSuffix(supabaseAccess);
+  // Retain pre-setup drafts for the first signed-in account on this browser.
+  if (suffix && !load("nz_web_draft_owner", "") && (load(K.cfg, {}).githubRepo || Object.keys(load(K.projects, {})).length)) {
+    store("nz_web_draft_owner", suffix);
+  }
+  var draftSuffix = NativizeSetup.draftSuffix(supabaseAccess, load("nz_web_draft_owner", ""));
+  K.cfg += draftSuffix;
+  K.projects += draftSuffix;
+  var savedCfg = load(K.cfg, {});
+  var projects = load(K.projects, {});
+  function setupKey() { return "nz_web_setup" + (NativizeSetup.accountSuffix(supabaseAccess) || (supabaseAccess ? ":session" : ":guest")); }
+  var entryQuery = new URLSearchParams(location.search);
+  var bypassSetup = ["migration","plan","checkout","code","error","returnTo"].some(function (k) { return entryQuery.has(k); }) ||
+    !!loadText(K.pendingPlan) || /access_token=|error_description=/.test(location.hash);
   var supabaseRefresh = loadPersistentText(K.supabaseRefresh);
   if (supabaseAccess) storePersistentText(K.supabaseAccess, supabaseAccess);
   if (supabaseRefresh) storePersistentText(K.supabaseRefresh, supabaseRefresh);
@@ -110,6 +123,8 @@
         if (!session.githubToken) throw new Error("GitHub did not return a repo token. Check the Supabase GitHub provider scopes.");
         storeText(K.pkceVerifier, "");
         supabaseAccess = session.accessToken;
+        if (loadText("nz_web_skip_after_login") && !load(setupKey(), null)) store(setupKey(), {done:true});
+        storeText("nz_web_skip_after_login", "");
         supabaseRefresh = session.refreshToken || supabaseRefresh;
         storePersistentText(K.supabaseAccess, supabaseAccess);
         storePersistentText(K.supabaseRefresh, supabaseRefresh || "");
@@ -157,11 +172,16 @@
     return supabaseRefresh && err && (err.status === 401 || err.status === 403);
   }
 
+  var renewing;
   function renewSession() {
-    return Billing.refreshSession(supabaseRefresh).then(function (tokens) {
+    if (renewing) return renewing;
+    var previous = supabaseRefresh;
+    renewing = Billing.refreshSession(previous).then(function (tokens) {
+      if (!previous || previous !== supabaseRefresh || previous !== loadPersistentText(K.supabaseRefresh)) throw signedInError("continue");
       storeSupabaseTokens(tokens);
       return tokens;
-    });
+    }).finally(function () { renewing = null; });
+    return renewing;
   }
 
   function billingStatusRequest() {
@@ -257,9 +277,10 @@
     return url.toString();
   }
 
-  function signInWithGitHub(planId) {
+  function signInWithGitHub(planId, destination) {
+    if (destination) storeText(K.pendingPlan, "");
     if (planId) storeText(K.pendingPlan, planId);
-    var next = new URL(window.location.href).searchParams.get("returnTo");
+    var next = destination || new URL(window.location.href).searchParams.get("returnTo");
     storeText(K.authReturn, planId ? "" : window.NativizeWorkbench.migrationReturn(next, location.origin));
     try {
       throttleLocal(K.loginAttempts, 5, 15 * 60 * 1000, "Too many sign-in attempts. Please wait 15 minutes and try again.");
@@ -393,6 +414,7 @@
   }
 
   function signOut() {
+    if (resetMigration) resetMigration();
     supabaseAccess = supabaseRefresh = savedToken = "";
     storeText(K.token, "");
     storePersistentText(K.supabaseAccess, "");
@@ -460,16 +482,23 @@
     }
   });
   studio = window.NativizeStudio.mount({
+    setupStep: NativizeSetup.entry(load(setupKey(), {}), savedCfg.githubRepo || "",
+      !!savedCfg.githubRepo || !!Object.keys(projects).length || (!supabaseAccess && !!load("nz_web_draft_owner", "")), bypassSetup),
+    saveSetup: function (progress) { store(setupKey(), progress); },
+    brandingOnly: function (enabled) { panel.root.host.toggleAttribute("data-brand-only", enabled); },
     preview: workbench.projectChanged,
     layoutChanged: function (enabled, busy) { workbench.layoutChanged(enabled, busy); },
     kit: Kit, github: GitHub, release: Release,
     token: function () { return savedToken; },
     signedIn: function () { return !!supabaseAccess; },
-    signIn: function () { return signInWithGitHub(); },
+    signIn: function () {
+      storeText("nz_web_skip_after_login", !supabaseAccess && load(setupKey(), {}).done ? "1" : "");
+      return signInWithGitHub();
+    },
     signOut: signOut,
     plan: function () { return Plans.planById(currentPlanId()); },
-    loadProjects: function () { return load(K.projects, {}); },
-    saveProjects: function (all) { store(K.projects, all); },
+    loadProjects: function () { return load(K.projects, projects); },
+    saveProjects: function (all) { projects = all; store(K.projects, all); },
     lastRepo: function () { return load(K.cfg, {}).githubRepo || ""; },
     onProject: function (repo, draft) {
       // Settings saved before projects were kept apart belong to the last repo used.
@@ -513,6 +542,24 @@
         var filename = sourceDownloadFilename(state);
         return Billing.downloadProject(supabaseAccess, state.token, state.githubRepo, filename, { ref: state.ref }).then(function (blob) { triggerDownload(blob, filename); });
       });
+    }
+  });
+
+  var resetMigration = window.NativizeStudioMigration.mount({
+    signIn: function (destination) { return signInWithGitHub(null, destination); },
+    token: function () { return supabaseAccess; },
+    restore: function () { if (!supabaseAccess && supabaseRefresh) return renewSession(); },
+    request: async function (method, args, active) {
+      function send() {
+        if (!active() || !supabaseAccess) throw signedInError("continue");
+        return Billing[method].apply(Billing, [supabaseAccess].concat(args));
+      }
+      try { return await send(); }
+      catch (err) {
+        if (!active() || !shouldRefresh(err)) throw err;
+        await renewSession();
+        return send();
+      }
     }
   });
 
@@ -581,6 +628,12 @@
   renderPlan();
 
   var query = new URLSearchParams(window.location.search);
+  // A migration link must never resume a separate Studio subscription checkout.
+  if (query.has("migration")) {
+    storeText(K.pendingPlan, "");
+    refreshBilling();
+    return;
+  }
   var requestedPlan = query.get("plan");
   var checkoutState = query.get("checkout");
   if (checkoutState === "success") {

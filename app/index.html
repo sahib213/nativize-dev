@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://github.com https://codeload.github.com https://gaaxcbarmiwtojblkkyh.supabase.co https://www.google-analytics.com https://www.googletagmanager.com; img-src 'self' data: blob: https://www.google-analytics.com; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; frame-src https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com https://github.com https://codeload.github.com https://gaaxcbarmiwtojblkkyh.supabase.co https://*.supabase.co/functions/v1/migrate-helper https://*.supabase.co/functions/v1/migrate-helper/ https://*.functions.supabase.co/migrate-helper https://*.functions.supabase.co/migrate-helper/ https://www.google-analytics.com https://www.googletagmanager.com; img-src 'self' data: blob: https://www.google-analytics.com; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; frame-src https: http://localhost:* http://127.0.0.1:*; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'" />
   <title>Nativize Studio — generate native apps from your repo</title>
   <meta name="description" content="Open Nativize Studio to sign in with GitHub, verify your plan, and generate native app builds from a GitHub repository." />
   <meta name="robots" content="index,follow,max-image-preview:large" />
@@ -36,6 +36,8 @@
   <link rel="manifest" href="/site.webmanifest" />
   <link rel="stylesheet" href="/styles.css?v=20260710-migration-home" />
   <link rel="stylesheet" href="/app.css?v=studio-tools-2" />
+  <link rel="stylesheet" href="/studio-migration.css?v=1" />
+  <link rel="stylesheet" href="/studio-setup.css?v=1" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -83,14 +85,22 @@
     <div class="workbench-context" id="workbenchContext" hidden><span class="workbench-project" id="workbenchProject"></span><span class="workbench-repo" id="workbenchRepo"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#github"></use></svg><span></span></span></div>
     <button class="studio-chip" id="studioChip" type="button" hidden></button>
     <div class="workbench-actions">
-      <a class="workbench-button is-quiet workbench-migration" href="/migration/"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#transfer"></use></svg>App migration<svg class="ic ic-sm" aria-hidden="true"><use href="/assets/tabler/studio.svg#arrow-up-right"></use></svg></a>
+      <a class="workbench-button is-quiet workbench-migration" href="/app/?migration=new" aria-controls="studioMigration"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#transfer"></use></svg>Migration<span id="migrationStatus" role="status" hidden></span></a>
       <button class="workbench-button is-quiet studio-open-tools" id="studioOpenTools" type="button" aria-controls="studioToolsDrawer" aria-expanded="false"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#sliders"></use></svg>Tools</button>
       <button class="workbench-button is-quiet studio-account" id="studioAccount" type="button" hidden></button>
+    </div>
+    <div class="migration-toolbar" hidden>
+      <button type="button" class="workbench-button is-quiet" id="migrationBack">← Back to Studio</button>
+      <nav class="workbench-seg" aria-label="Migration">
+        <button type="button" id="migrationWizard">Transfer</button>
+        <button type="button" id="migrationHistory">History</button>
+      </nav>
     </div>
     <aside id="studioToolsDrawer" class="studio-tools-drawer" aria-labelledby="studioDrawerTitle" hidden>
       <div class="studio-drawer-head"><h2 id="studioDrawerTitle">Tools</h2><button type="button" class="workbench-icon" id="studioCloseTools" aria-label="Close tools"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"></path></svg></button></div>
       <div class="studio-drawer-scroll">
         <nav class="studio-view studio-tool-directory" id="studioToolDirectory" aria-label="Studio tools">
+          <button type="button" class="studio-row" id="studioQuickSetup"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#packages"></use></svg><span><b>Quick Setup</b><small>Choose a project, platforms and release type</small></span><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#chevron-right"></use></svg></button>
           <button type="button" class="studio-row phone-open" id="phoneOpen"><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#iphone"></use></svg><span><b>Phone behavior</b><small id="phoneSummary">Layout, navigation and recovery</small></span><svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#chevron-right"></use></svg></button>
           <details class="studio-advanced">
             <summary>Advanced</summary>
@@ -267,6 +277,10 @@ Check fixed and sticky headers, bottom navigation, dialogs and floating buttons.
     </section>
   </main>
 
+  <main id="studioMigration" aria-label="Migration" hidden>
+    <div id="migrationContent" class="migration-main" tabindex="-1"></div>
+  </main>
+
   <dialog id="canvasFiles" class="workbench-files" aria-labelledby="buildFilesTitle" aria-describedby="buildFilesHelp">
     <div class="workbench-files-head">
       <svg class="ic" aria-hidden="true"><use href="/assets/tabler/studio.svg#code"></use></svg>
@@ -299,13 +313,15 @@ Check fixed and sticky headers, bottom navigation, dialogs and floating buttons.
   <script src="/lib/vendor/blake2b.js?v=20260627-authlock"></script>
   <script src="/lib/sealedbox.js?v=20260627-authlock"></script>
   <script src="/lib/github.js?v=source-1"></script>
-  <script src="/lib/panel.js?v=support-fixes"></script>
+  <script src="/lib/panel.js?v=setup-1"></script>
   <script src="/lib/project-checks.js?v=20261212-features"></script>
   <script src="/lib/project-operations.js?v=20261212-verified"></script>
-  <script src="/lib/studio-release.js?v=phone-1"></script>
+  <script src="/lib/studio-release.js?v=setup-1"></script>
   <script src="/lib/studio-source.js?v=source-1"></script>
-  <script src="/lib/studio-workbench.js?v=source-1"></script>
-  <script src="/lib/studio-project.js?v=source-2"></script>
-  <script src="/app.js?v=repo-preview-1"></script>
+  <script src="/lib/studio-workbench.js?v=migration-1"></script>
+  <script src="/lib/studio-setup.js?v=1"></script>
+  <script src="/lib/studio-project.js?v=setup-1"></script>
+  <script src="/lib/studio-migration.js?v=1"></script>
+  <script src="/app.js?v=setup-1"></script>
 </body>
 </html>
